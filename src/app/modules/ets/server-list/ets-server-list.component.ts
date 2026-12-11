@@ -5,7 +5,15 @@ import {dateConversion} from '../../../shared/date-utils.component';
 import {EuclidListComponent} from '../../../shared/list/euclid-list.component';
 import {EUCLID_LIST_IMPORTS} from '../../../shared/list/list-imports';
 import {ListFeature} from '../../../shared/list/list-feature';
-import {DEFAULT_ADDRESS, EtsService, PROTOCOLS, PROTOCOL_SFTP, STATE_RUNNING} from '../service/ets.service';
+import {
+    DEFAULT_ADDRESS,
+    EtsService,
+    homePrefixOf,
+    perUserHome,
+    PROTOCOLS,
+    PROTOCOL_SFTP,
+    STATE_RUNNING,
+} from '../service/ets.service';
 import {etsServerListFeature} from './state/ets-server-list.state';
 
 /**
@@ -43,6 +51,37 @@ export class EtsServerListComponent extends EuclidListComponent<TransferServer> 
     /** Where the server listens, as a client would be told to connect. */
     listen(server: TransferServer): string {
         return `${server.address || DEFAULT_ADDRESS}:${server.port}`;
+    }
+
+    /**
+     * Opens what a client of this server would find: the bucket's objects, at the home the server roots
+     * its sessions in.
+     *
+     * The files themselves, in other words - a client sees a bucket's objects and nothing else, so the
+     * object browser is the same view by another door, with the same upload, download and delete. What
+     * it is not is a session: a page cannot log in over FTP or SFTP, so this neither tests the listener
+     * nor checks who may reach it. The RUI's Connect dialog is the thing that does, with raw sockets and
+     * libssh, which a browser has neither of.
+     *
+     * Opened at the fixed part of the home rather than at a client's own, because a home is a template:
+     * see {@link homePrefixOf}. The breadcrumb goes up from there, which is right for an administrator
+     * looking at a bucket and wrong only for a client, who is not the one looking.
+     */
+    showFiles(server: TransferServer): void {
+        void this.router.navigate(['/esm-bucket-list', 'objects', server.bucketErn], {
+            queryParams: {folder: homePrefixOf(server.homeDirectory)},
+        });
+    }
+
+    /** What the files button says it will show, which depends on how the home is written. */
+    filesTooltip(server: TransferServer): string {
+        const prefix = homePrefixOf(server.homeDirectory);
+        const where = prefix === '' ? `the root of ${server.bucketName}` : `${prefix} in ${server.bucketName}`;
+        const whose = perUserHome(server.homeDirectory)
+            ? ' Each client has a home of its own under it, named after the user that logged in.'
+            : ' Every client of this server shares it.';
+        return `Browse the files a client sees: ${where}.${whose}`
+            + ' The bucket behind the server, not a login over its protocol.';
     }
 
     /** The port cannot be guessed and the bucket has to exist, which is why the dialog says so. */
