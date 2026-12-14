@@ -1,0 +1,89 @@
+<div class="log-header">
+    <div class="log-status">
+        @if (following) {
+            <span [class.live]="acknowledged && (logStream.state$ | async) === 'live'" class="dot"></span>
+        }
+        @if (following || failure) {
+            <span [class.failed]="!!failure" [class.caution]="!failure && unreachable > 0" class="status">
+                {{ status }}
+            </span>
+        }
+    </div>
+
+    <div class="log-controls">
+        <mat-form-field appearance="outline" class="instance-field" subscriptSizing="dynamic">
+            <mat-label>Instance</mat-label>
+            <mat-select (selectionChange)="resubscribe()" [(ngModel)]="instance">
+                <mat-option value="">All instances</mat-option>
+                @for (choice of instanceChoices; track choice.instanceId) {
+                    <mat-option [value]="choice.instanceId">{{ instanceLabel(choice) }}</mat-option>
+                }
+            </mat-select>
+        </mat-form-field>
+
+        <mat-form-field appearance="outline" class="backlog-field" subscriptSizing="dynamic"
+                        matTooltip="History shown when following starts, per instance">
+            <mat-label>Backlog</mat-label>
+            <mat-select (selectionChange)="resubscribe()" [(ngModel)]="backlog">
+                @for (lines of backlogChoices; track lines) {
+                    <mat-option [value]="lines">{{ lines }} lines</mat-option>
+                }
+            </mat-select>
+        </mat-form-field>
+
+        <button (click)="toggle()" [disabled]="!applicationId" mat-flat-button>
+            <mat-icon>{{ following ? 'stop' : 'play_arrow' }}</mat-icon>
+            {{ following ? 'Stop' : 'Follow' }}
+        </button>
+    </div>
+</div>
+
+@if (following || entries.length > 0) {
+    <div class="log-filter">
+        <mat-form-field appearance="outline" class="filter-field" subscriptSizing="dynamic">
+            <mat-label>Filter lines</mat-label>
+            <input [(ngModel)]="filter" matInput placeholder="Only lines containing...">
+        </mat-form-field>
+        <mat-checkbox [(ngModel)]="autoScroll"
+                      matTooltip="Scrolling up turns this off by itself; scroll back to the bottom and it comes back on.">
+            Follow tail
+        </mat-checkbox>
+        <button [cdkCopyToClipboard]="shownText" [disabled]="shownEntries.length === 0" mat-button
+                matTooltip="Copy the lines shown, filter and all">
+            <mat-icon>content_copy</mat-icon>
+            Copy
+        </button>
+        <button (click)="clear()" [disabled]="entries.length === 0" mat-button
+                matTooltip="Empty the view. The server keeps what it has; Stop and Follow brings a backlog back.">
+            <mat-icon>delete_sweep</mat-icon>
+            Clear
+        </button>
+    </div>
+
+    <div #lines (scroll)="onScroll()" class="log-lines">
+        @for (entry of shownEntries; track $index) {
+            <div [class]="levelClass(entry.level)" class="log-line">
+                <span [matTooltip]="entry.timestamp" class="log-time">{{ lineTime(entry.timestamp) }}</span>
+                <span class="log-level">{{ levelTag(entry.level) }}</span>
+                @if (showInstance && entry.instanceId) {
+                    <span [matTooltip]="entry.instanceId + (entry.host ? ' on ' + entry.host : '')"
+                          class="log-instance">[{{ shortInstance(entry.instanceId) }}]</span>
+                }
+                @if (entry.stream === 'stderr') {
+                    <span class="log-stream" matTooltip="Written to stderr">!</span>
+                }
+                <span class="log-message">{{ entry.message }}</span>
+            </div>
+        } @empty {
+            <p class="log-empty">{{ emptyText }}</p>
+        }
+    </div>
+}
+
+<p class="note log-footnote">
+    Live from wherever the instances run &mdash; the manager's own host or a worker node &mdash; relayed
+    by the gateway over a WebSocket, which is the one thing in this UI that does not go through an
+    ordinary action call. The view keeps the last {{ maxEntries }} lines; stderr lines are marked with
+    &quot;!&quot;. The instances are the ones running when Follow was pressed, so after a restart or a
+    scale-up, press Stop and Follow to take in the new ones.
+</p>

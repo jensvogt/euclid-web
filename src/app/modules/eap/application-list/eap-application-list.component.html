@@ -3,7 +3,7 @@
         <button (click)="back()" aria-label="Back" mat-icon-button>
             <mat-icon>arrow_back</mat-icon>
         </button>
-        <span class="fill-remaining-space">Applications ({{ total$ | async }})</span>
+        <span class="fill-remaining-space">{{ kindLabel }} ({{ total$ | async }})</span>
         <button (click)="createApplication()" [matTooltipShowDelay]="1000" aria-label="Deploy" mat-icon-button
                 matTooltip="Deploy an application from an artifact in a bucket">
             <mat-icon>add</mat-icon>
@@ -39,6 +39,16 @@
     <mat-card-content>
         <module-stats/>
         <mat-card appearance="outlined" style="margin: -10px;">
+            <!-- A bar rather than a tab group: the two tabs switch what one table lists, and a group
+                 would wrap that table in a body of its own for each of them. The panel is what
+                 Material wants the bar paired with, for the reader a screen reader moves into. -->
+            <nav [tabPanel]="applicationPanel" mat-tab-nav-bar>
+                <a (click)="showKind(services)" [active]="!jobsShown" [matTooltipShowDelay]="1000"
+                   mat-tab-link matTooltip="Applications held at their instance count">Services</a>
+                <a (click)="showKind(jobs)" [active]="jobsShown" [matTooltipShowDelay]="1000"
+                   mat-tab-link matTooltip="Applications that run to completion: started by a schedule or by hand, and then finished">Jobs</a>
+            </nav>
+            <mat-tab-nav-panel #applicationPanel>
             <mat-card-actions align="start">
                 <list-search [list]="this"/>
             </mat-card-actions>
@@ -82,6 +92,21 @@
                             matTooltip="What was asked of it. The state follows, once the manager has acted.">Desired
                         </th>
                         <td *matCellDef="let application" mat-cell>{{ application.desiredState }}</td>
+                    </ng-container>
+                    <ng-container matColumnDef="schedule">
+                        <th *matHeaderCellDef mat-header-cell mat-sort-header
+                            matTooltip="The cron expression the job runs on, read in UTC. Empty is a job that runs only when started.">
+                            Schedule
+                        </th>
+                        <td *matCellDef="let application" mat-cell>{{ application.schedule || '-' }}</td>
+                    </ng-container>
+                    <ng-container matColumnDef="nextRun">
+                        <th *matHeaderCellDef mat-header-cell mat-sort-header
+                            matTooltip="When the schedule next starts it, in this browser's time. The expression itself is worked out in UTC.">
+                            Next start
+                        </th>
+                        <td *matCellDef="let application" mat-cell
+                            [class.unfinished]="!application.nextRunAt">{{ nextRun(application) }}</td>
                     </ng-container>
                     <ng-container matColumnDef="instances">
                         <th *matHeaderCellDef mat-header-cell mat-sort-header
@@ -153,7 +178,13 @@
                     <tr *matHeaderRowDef="columns" mat-header-row></tr>
                     <tr *matRowDef="let row; columns: columns;" mat-row></tr>
                     <tr *matNoDataRow class="mat-row">
-                        <td [attr.colspan]="columns.length" class="mat-cell">No applications deployed here.</td>
+                        <td [attr.colspan]="columns.length" class="mat-cell">
+                            @if (jobsShown) {
+                                No jobs here. A job is deployed with a type of JOB, and runs to completion.
+                            } @else {
+                                No services here.
+                            }
+                        </td>
                     </tr>
                 </table>
             </div>
@@ -167,6 +198,7 @@
                            [showFirstLastButtons]="showFirstLastButtons"
                            aria-label="Select page" style="width:99%; margin-left:15px">
             </mat-paginator>
+            </mat-tab-nav-panel>
         </mat-card>
         <footer-component [lastUpdate]="lastUpdate"></footer-component>
     </mat-card-content>

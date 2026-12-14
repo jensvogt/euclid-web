@@ -1,36 +1,68 @@
 import {Component, inject} from '@angular/core';
-import {concat, defer, last, mergeMap, Observable, throwError} from 'rxjs';
+import {MatDialogConfig} from '@angular/material/dialog';
+import {MatTabsModule} from '@angular/material/tabs';
+import {catchError, of} from 'rxjs';
 import type {Application, RebalanceResult} from 'euclid-ndk';
 
-import {byteConversion} from '../../../shared/byte-utils.component';
+import {Page} from '../../../services/euclid-http.service';
 import {dateConversion} from '../../../shared/date-utils.component';
 import {EuclidListComponent} from '../../../shared/list/euclid-list.component';
 import {EUCLID_LIST_IMPORTS} from '../../../shared/list/list-imports';
 import {ListFeature} from '../../../shared/list/list-feature';
-import {FieldValue} from '../../../shared/resource-add/resource-add.component';
-import {bucketNameOf, EsmService} from '../../esm/service/esm.service';
+import {EsmService} from '../../esm/service/esm.service';
+import {
+    DeployDialogData,
+    DeployRequest,
+    EapDeployDialog,
+} from '../deploy/eap-deploy-dialog.component';
 import {
     DEFAULT_MAX_INSTANCES,
     DEFAULT_MIN_INSTANCES,
     EapService,
+    KIND_JOBS,
+    KIND_SERVICES,
     LOG_LEVELS,
-    MIN_CPU_LIMIT,
-    MIN_MEMORY_LIMIT_MB,
-    NO_LIMIT,
     RUNTIMES,
     RUNTIME_JAVA,
     STATE_RUNNING,
+    TYPE_JOB,
 } from '../service/eap.service';
+import {deployApplication} from '../service/deploy';
+import {deployArtifact, redeployFields, redeployTitle} from '../service/redeploy';
+import {applyScaleAndLimits, scaleAndLimitFields} from '../service/scale-and-limits';
 import {eapApplicationListFeature} from './state/eap-application-list.state';
 
 /**
- * What the artifact picker offers, which is every runtime euclid can start something in.
- *
- * A filter rather than a rule: the server takes whatever bytes it is given, and a `*` entry would turn
- * the picker into a file manager. Anything not listed is still reachable - every picker lets a person
- * widen it - so this is a default, not a refusal.
+ * How wide the deploy dialog is: wider than the dialogs that are one column of fields, because this
+ * one is two - see its stylesheet for why it is two.
  */
-const ARTIFACT_TYPES = '.jar,.war,.zip,.tar,.tar.gz,.tgz,.py,.js,.mjs,.cjs';
+const DEPLOY_DIALOG_WIDTH = '1080px';
+const DEPLOY_DIALOG_MAX_WIDTH = '94vw';
+
+/**
+ * How many deployed applications the artifact picker offers.
+ *
+ * All of them, in practice: an installation with more applications than this has an artifact picker
+ * that is a list to scroll rather than one to read, and the key can still be typed.
+ */
+const EXISTING_ARTIFACT_LIMIT = 500;
+
+/**
+ * What each tab's table shows, as two fixed arrays.
+ *
+ * Held as constants and handed over whole, because `mat-table` takes its column list by reference: a
+ * list built per change-detection pass is a new list every pass, and the table rebuilds itself on each
+ * one. The difference between them is the point of the split - a job has no desired state worth
+ * showing, since it is started by its schedule or by hand and then finishes, so "asked to be RUNNING"
+ * would read as a fault for every job between runs. What a job's row wants in its place is when the
+ * schedule next fires.
+ */
+const SERVICE_COLUMNS = [
+    'applicationId', 'runtime', 'version', 'state', 'desiredState', 'instances', 'logLevel', 'modified', 'actions',
+];
+const JOB_COLUMNS = [
+    'applicationId', 'runtime', 'version', 'state', 'schedule', 'nextRun', 'instances', 'logLevel', 'actions',
+];
 
 /** The deployed applications, and how many instances are currently answering for each. */
 @Component({
@@ -38,53 +70,116 @@ const ARTIFACT_TYPES = '.jar,.war,.zip,.tar,.tar.gz,.tgz,.py,.js,.mjs,.cjs';
     templateUrl: './eap-application-list.component.html',
     styleUrls: ['../../../shared/list/list.component.scss'],
     standalone: true,
-    imports: [EUCLID_LIST_IMPORTS],
+    imports: [EUCLID_LIST_IMPORTS, MatTabsModule],
 })
 export class EapApplicationListComponent extends EuclidListComponent<Application> {
 
     override readonly feature: ListFeature<Application> = eapApplicationListFeature;
-    override readonly columns = [
-        'applicationId', 'runtime', 'version', 'state', 'desiredState', 'instances', 'logLevel', 'modified', 'actions',
-    ];
+    override columns: string[] = SERVICE_COLUMNS;
+
+    /**
+     * What a sortable column is called on the record, where the two differ.
+     *
+     * The sort is done in the service, over the fields of what came back - see
+     * {@link EapService.listApplications} - so a column named for what it says has to be mapped to the
+     * field it says it from, or the sort silently orders by nothing.
+     */
+    protected override readonly sortFields: Record<string, string> = {nextRun: 'nextRunAt'};
 
     protected readonly dateConversion = dateConversion;
     protected readonly STATE_RUNNING = STATE_RUNNING;
+    protected readonly TYPE_JOB = TYPE_JOB;
+
+    /** The two tabs, for the bar that switches them. */
+    protected readonly services = KIND_SERVICES;
+    protected readonly jobs = KIND_JOBS;
 
     /** The artifact's bucket is ESM's, so putting a build there is ESM's call rather than EAP's. */
     private readonly esmService = inject(EsmService);
 
     constructor(private readonly eapService: EapService) {
         super();
+        this.kind = KIND_SERVICES;
     }
 
-    /** The bucket is a name and the artifact a key within it, which is what the server takes. */
+    // -- services and jobs ---------------------------------------------------------------------------
+
+    /** Which half is on screen, for the tab bar and for the heading over it. */
+    get jobsShown(): boolean {
+        return this.kind === KIND_JOBS;
+    }
+
+    /** What this tab's rows are called, which is what the count in the heading counts. */
+    get kindLabel(): string {
+        return this.jobsShown ? 'Jobs' : 'Services';
+    }
+
+    /**
+     * Switches tabs, which is switching listings.
+     *
+     * Back to the first page, as a new search is: page three of the services says nothing about the
+     * jobs. The search text survives - looking for `export-` is a question worth asking of either half -
+     * and so does the sort, since both tables carry the columns it is likely to be on.
+     */
+    showKind(kind: string): void {
+        if (this.kind === kind) {
+            return;
+        }
+        this.kind = kind;
+        this.columns = kind === KIND_JOBS ? JOB_COLUMNS : SERVICE_COLUMNS;
+        this.pageIndex = 0;
+        this.load();
+    }
+
+    /**
+     * When the schedule next starts a job, as a reading rather than a promise.
+     *
+     * Empty is a job with no schedule, which runs when somebody runs it - not a job fifty years
+     * overdue, which is what the epoch would read as. The server works the cron expression out in UTC
+     * and answers with an instant; it is shown here in the browser's own time, as every other date is.
+     */
+    nextRun(application: Application): string {
+        return application.nextRunAt ? dateConversion(application.nextRunAt) : 'On demand';
+    }
+
+    /**
+     * Deploys a new application, through a dialog of its own.
+     *
+     * Not the field-driven dialog every other module's create uses: three of these fields decide what
+     * the others mean - a schedule belongs to a job, a version is read out of the artifact key, an
+     * artifact is uploaded or named among the builds already deployed - and a list of fields can
+     * express none of that. See {@link EapDeployDialog}.
+     *
+     * The applications are read first, and all of them rather than the page on screen: the dialog
+     * offers the builds already deployed, and a job's artifact is as likely to be wanted from the
+     * services tab as from the jobs one.
+     */
     createApplication(): void {
-        this.addThen(
-            'Deploy application',
-            [
-                {name: 'applicationId', label: 'Application ID', required: true},
-                {name: 'runtime', label: 'Runtime', type: 'select', options: RUNTIMES, value: RUNTIME_JAVA},
-                {name: 'bucket', label: 'Artifact bucket', required: true, hint: 'A bucket name, not an ERN.'},
-                {name: 'artifact', label: 'Artifact key', required: true, hint: 'The object key within that bucket.'},
-                {name: 'version', label: 'Version', hint: 'Taken from the artifact name when left empty.'},
-                {name: 'command', label: 'Command', hint: 'Optional override of the runtime default.'},
-                {name: 'minInstances', label: 'Min instances', type: 'number', value: DEFAULT_MIN_INSTANCES},
-                {name: 'maxInstances', label: 'Max instances', type: 'number', value: DEFAULT_MAX_INSTANCES},
-            ],
-            values => this.eapService.createApplication(
-                String(values['applicationId']),
-                String(values['runtime']),
-                String(values['bucket']),
-                String(values['artifact']),
-                {
-                    version: String(values['version']),
-                    command: String(values['command']),
-                    minInstances: Number(values['minInstances']),
-                    maxInstances: Number(values['maxInstances']),
-                },
-            ),
-            'Application deployed',
-        );
+        // The picker is a convenience, so a listing that fails opens the dialog without one rather
+        // than stopping a deployment that does not need it: the artifact key can always be typed.
+        this.eapService.listApplications('', EXISTING_ARTIFACT_LIMIT)
+            .pipe(catchError(() => of({total: 0, items: []} as Page<Application>)))
+            .subscribe(page => this.askToDeploy(page.items));
+    }
+
+    /** The dialog itself, and what is done with what it answers. */
+    private askToDeploy(applications: Application[]): void {
+        const dialogConfig = new MatDialogConfig();
+        dialogConfig.disableClose = true;
+        dialogConfig.autoFocus = true;
+        dialogConfig.width = DEPLOY_DIALOG_WIDTH;
+        dialogConfig.maxWidth = DEPLOY_DIALOG_MAX_WIDTH;
+        dialogConfig.data = {applications: applications} as DeployDialogData;
+
+        this.dialog.open(EapDeployDialog, dialogConfig).afterClosed()
+            .subscribe((request: DeployRequest | undefined) => {
+                if (request) {
+                    this.run(
+                        deployApplication(this.eapService, this.esmService, this.snackBar, request),
+                        'Application deployed, stopped - start it when you are ready',
+                    );
+                }
+            });
     }
 
     /**
@@ -106,37 +201,14 @@ export class EapApplicationListComponent extends EuclidListComponent<Application
     /**
      * A new build of the same application: a local file, or an artifact already in its bucket.
      *
-     * Both, because a deployment is two things and only one of them is EAP's. The bytes live in the
-     * application's own bucket, so a build on somebody's machine has to be put there first and the
-     * redeploy then names its key - which is why this dialog has a file picker and why choosing a file
-     * makes the call three: upload, wait for the server to settle the object, redeploy.
+     * The same dialog the details page offers, and the fields follow euclid-rui's - see
+     * {@link import("../service/redeploy.js").redeployFields}.
      */
     redeploy(application: Application): void {
         this.addThen(
-            'Redeploy ' + application.applicationId,
-            [
-                {
-                    name: 'file',
-                    label: 'Artifact file',
-                    type: 'file',
-                    accept: ARTIFACT_TYPES,
-                    hint: `Uploaded into ${bucketNameOf(application.bucketErn)}, the application's own bucket.`
-                        + ' Leave it empty to redeploy an artifact that is already there.',
-                },
-                {
-                    name: 'artifact',
-                    label: 'Artifact key',
-                    hint: `Empty takes the chosen file's name, or keeps ${application.artifactKey || 'what is deployed'}.`,
-                },
-                {name: 'version', label: 'Version', hint: 'Empty takes it from the artifact name, as in app-1.4.0.jar.'},
-                {
-                    name: 'force',
-                    label: 'Redeploy even if the bytes have not changed',
-                    type: 'boolean',
-                    hint: 'The server refuses a redeploy of the build already running unless this is set.',
-                },
-            ],
-            values => this.deploy(application, values),
+            redeployTitle(application),
+            redeployFields(application),
+            values => deployArtifact(this.eapService, this.esmService, this.snackBar, application, values),
             'Redeploy requested',
             'Redeploy',
         );
@@ -157,92 +229,11 @@ export class EapApplicationListComponent extends EuclidListComponent<Application
     setScaleAndLimits(application: Application): void {
         this.addThen(
             'Scale and limits of ' + application.applicationId,
-            [
-                {
-                    name: 'minInstances',
-                    label: 'Min instances',
-                    type: 'number',
-                    required: true,
-                    value: application.minInstances,
-                    hint: 'The floor the manager keeps. At least 1 - stopping it is how one is taken out of service.',
-                },
-                {
-                    name: 'maxInstances',
-                    label: 'Max instances',
-                    type: 'number',
-                    required: true,
-                    value: application.maxInstances,
-                    hint: "The autoscaler's room to grow. The same number as the floor pins the pool at that size.",
-                },
-                {
-                    name: 'memoryLimitMb',
-                    label: 'Memory per instance (MiB)',
-                    type: 'number',
-                    value: application.memoryLimitMb,
-                    hint: `${NO_LIMIT} is no limit, otherwise at least ${MIN_MEMORY_LIMIT_MB} MiB. Admitted against`
-                        + " the account's nodes as it is set, so a promise the fleet could not keep is refused here."
-                        + ' Held only on a node whose worker has cgroup delegation; anywhere else the instance'
-                        + ' runs unlimited and says so in its log.',
-                },
-                {
-                    name: 'cpuLimit',
-                    label: 'CPUs per instance',
-                    type: 'number',
-                    step: MIN_CPU_LIMIT,
-                    value: application.cpuLimit,
-                    hint: `1.5 is a CPU and a half. ${NO_LIMIT} is no limit, otherwise at least ${MIN_CPU_LIMIT}.`
-                        + ' An instance over its CPU limit is throttled until the next period, never stopped -'
-                        + ' unlike memory, where the kernel kills it.',
-                },
-            ],
-            values => this.applyScaleAndLimits(application, values),
+            scaleAndLimitFields(application),
+            values => applyScaleAndLimits(this.eapService, application, values),
             'Scale and limits changed',
             'Save',
         );
-    }
-
-    /**
-     * Sends what the dialog actually changed, and only that.
-     *
-     * Two actions rather than one, because euclid has two and `update-application` - which could write
-     * all four fields - stamps the modification date, and the manager restarts a pool whose application
-     * changed under it. Asking for capacity is the last moment to want every instance cycled.
-     *
-     * A field left as it was is left out of the call, which is what the server reads as "leave it alone".
-     * The limits go first for two reasons: a raised floor is admitted against the memory limit, so the
-     * limit has to be the new one by then, and a refusal arrives before anything has been changed.
-     *
-     * `last` because the two calls are one action to whoever asked for it - without it the snackbar and
-     * the reload would fire once per call.
-     */
-    private applyScaleAndLimits(application: Application, values: Record<string, FieldValue>): Observable<unknown> {
-        const scale: {minInstances?: number; maxInstances?: number} = {};
-        if (Number(values['minInstances']) !== application.minInstances) {
-            scale.minInstances = Number(values['minInstances']);
-        }
-        if (Number(values['maxInstances']) !== application.maxInstances) {
-            scale.maxInstances = Number(values['maxInstances']);
-        }
-
-        const limits: {memoryLimitMb?: number; cpuLimit?: number} = {};
-        if (Number(values['memoryLimitMb']) !== application.memoryLimitMb) {
-            limits.memoryLimitMb = Number(values['memoryLimitMb']);
-        }
-        if (Number(values['cpuLimit']) !== application.cpuLimit) {
-            limits.cpuLimit = Number(values['cpuLimit']);
-        }
-
-        const calls: Observable<unknown>[] = [];
-        if (Object.keys(limits).length > 0) {
-            calls.push(this.eapService.setApplicationLimits(application.applicationId, limits));
-        }
-        if (Object.keys(scale).length > 0) {
-            calls.push(this.eapService.scaleApplication(application.applicationId, scale));
-        }
-        if (calls.length === 0) {
-            return throwError(() => new Error('Nothing was changed, so nothing was sent.'));
-        }
-        return concat(...calls).pipe(last());
     }
 
     /**
@@ -271,40 +262,6 @@ export class EapApplicationListComponent extends EuclidListComponent<Application
             (result: RebalanceResult) => result.rebalancing
                 ? `Rebalance requested, with ${result.instances} instances running`
                 : 'The server did not start a rebalance',
-        );
-    }
-
-    /**
-     * What the redeploy dialog does with what it was given.
-     *
-     * The key is the one piece that is decided here rather than typed: a chosen file goes up under its
-     * own name, because the version is read from the artifact name when none is given and a build called
-     * `app-1.5.0.jar` already says which version it is. A key typed into the dialog wins over both.
-     *
-     * The wait between the upload and the redeploy is not politeness - EAP refuses an artifact that is
-     * still being written, since the checksum on the row is still the old build's. See
-     * {@link EsmService.awaitSettled}.
-     */
-    private deploy(application: Application, values: Record<string, FieldValue>): Observable<unknown> {
-        const chosen = values['file'];
-        const file = chosen instanceof File ? chosen : null;
-        const key = String(values['artifact'] ?? '').trim() || file?.name || application.artifactKey;
-        const version = String(values['version'] ?? '').trim();
-        const force = values['force'] === true;
-
-        const redeploy = () => this.eapService.redeployApplication(application.applicationId, key, version, force);
-        if (!file) {
-            return redeploy();
-        }
-
-        // `defer`, so the snackbar is opened when somebody is waiting on the upload rather than when the
-        // chain is built. The one that reports the outcome replaces it.
-        return defer(() => {
-            this.snackBar.open(`Uploading ${file.name} (${byteConversion(file.size)})...`, '', {duration: 0});
-            return this.esmService.uploadFile(application.bucketErn, key, file);
-        }).pipe(
-            mergeMap(() => this.esmService.awaitSettled(application.bucketErn, key)),
-            mergeMap(redeploy),
         );
     }
 

@@ -25,11 +25,18 @@ import {byteConversion} from '../byte-utils.component';
  */
 export type FieldValue = string | number | boolean | File | null;
 
-/** One thing a create dialog asks for. */
+/**
+ * One thing a create dialog asks for.
+ *
+ * Or, for a `note`, one thing it says before asking: not every dialog can be understood from its
+ * fields. What a redeploy does to the instances that are running is the case this was added for - it
+ * belongs above the form rather than hanging off one field, since it is true of all of them together.
+ * A note carries its text in {@link label}, answers with nothing, and is never required.
+ */
 export interface ResourceField {
     name: string;
     label: string;
-    type?: 'text' | 'password' | 'number' | 'boolean' | 'select' | 'file';
+    type?: 'text' | 'password' | 'number' | 'boolean' | 'select' | 'file' | 'note';
     hint?: string;
     required?: boolean;
     options?: string[];
@@ -93,6 +100,11 @@ export class ResourceAddDialog {
         @Inject(MAT_DIALOG_DATA) public readonly data: ResourceAddData,
     ) {
         for (const field of data.fields) {
+            // A note is not asked for, so it is not answered: giving it a value would hand the action
+            // behind the dialog a key it has to know to ignore.
+            if (field.type === 'note') {
+                continue;
+            }
             this.values[field.name] = field.value
                 ?? (field.type === 'boolean' ? false : field.type === 'number' ? 0 : field.type === 'file' ? null : '');
         }
@@ -101,7 +113,7 @@ export class ResourceAddDialog {
     /** Whether every required field has been filled in. A file field wants a file, not a name. */
     get valid(): boolean {
         return this.data.fields
-            .filter(field => field.required)
+            .filter(field => field.required && field.type !== 'note')
             .every(field => field.type === 'file'
                 ? this.fileOf(field.name) !== null
                 : String(this.values[field.name] ?? '').trim().length > 0);

@@ -95,6 +95,14 @@ export abstract class EuclidListComponent<T> extends EuclidResourceComponent imp
     protected parent = '';
 
     /**
+     * Which kind of thing this view is showing, for a list that shows its kinds apart.
+     *
+     * Empty for the fifteen listings whose things are all of one kind; set from the tab by the
+     * application list, which lists services and jobs separately - see {@link ListQueryProps.kind}.
+     */
+    protected kind = '';
+
+    /**
      * What a view sets to page a level instead of a prefix - see {@link ListQueryProps.delimiter}.
      *
      * Empty here, because searching a prefix is what a listing does; the object list is the one view
@@ -145,6 +153,7 @@ export abstract class EuclidListComponent<T> extends EuclidResourceComponent imp
             parent: this.parent,
             delimiter: this.delimiter,
             matchType: this.matchTypeValue,
+            kind: this.kind,
         }));
     }
 

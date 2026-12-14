@@ -1,7 +1,19 @@
 <h2 mat-dialog-title>{{ data.title }}</h2>
-<mat-dialog-content class="mat-typography">
+<!--
+  `data-form-type="other"` tells a password manager that this is not a sign-in form.
+
+  None of these fields is a credential of the person using the UI - they are an artifact key, a bucket
+  name, a queue's visibility timeout, and for the secret module a value belonging to euclid rather than
+  to anybody's account. A manager that takes them for a login overlays its own icon and dropdown on the
+  field, which is how a field ends up unclickable with no sign of why. The attribute is on the content
+  as well as on each input, because the managers that read it look at the form around a field before
+  they look at the field.
+-->
+<mat-dialog-content class="mat-typography" data-form-type="other">
     @for (field of data.fields; track field.name) {
-        @if (field.type === 'boolean') {
+        @if (field.type === 'note') {
+            <p class="caution">{{ field.label }}</p>
+        } @else if (field.type === 'boolean') {
             <div class="checkbox-row">
                 <mat-checkbox [(ngModel)]="values[field.name]" [name]="field.name">{{ field.label }}</mat-checkbox>
             </div>
@@ -32,7 +44,13 @@
                 }
             </div>
         } @else if (field.type === 'select') {
-            <mat-form-field class="field">
+            <!--
+              `subscriptSizing="dynamic"`, or a hint of more than one line is cut off: Material's
+              default reserves a fixed line of space under the field and lets anything longer overflow
+              behind the next one. A hint here is a sentence or three - what a figure means, what the
+              server does with it, what it does not do - so the field has to grow to hold it.
+            -->
+            <mat-form-field class="field" subscriptSizing="dynamic">
                 <mat-label>{{ field.label }}</mat-label>
                 <mat-select [(ngModel)]="values[field.name]" [name]="field.name">
                     @for (option of field.options; track option) {
@@ -44,10 +62,11 @@
                 }
             </mat-form-field>
         } @else {
-            <mat-form-field class="field">
+            <mat-form-field class="field" subscriptSizing="dynamic">
                 <mat-label>{{ field.label }}</mat-label>
                 <input (keyup.enter)="save()" [(ngModel)]="values[field.name]" [attr.step]="field.step ?? null"
-                       [name]="field.name" [type]="field.type ?? 'text'" matInput>
+                       [name]="field.name" [type]="field.type ?? 'text'" autocomplete="off" data-1p-ignore
+                       data-bwignore data-form-type="other" data-lpignore="true" matInput>
                 @if (field.hint) {
                     <mat-hint>{{ field.hint }}</mat-hint>
                 }

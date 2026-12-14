@@ -1,5 +1,7 @@
 # Logs
-logs
+# Anchored: an unanchored "logs" matches a directory of that name anywhere, which quietly swallowed
+# src/app/shared/logs - the log viewer and its stream - rather than the build's own log output.
+/logs
 *.log
 npm-debug.log*
 yarn-debug.log*

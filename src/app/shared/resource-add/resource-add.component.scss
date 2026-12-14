@@ -1,6 +1,13 @@
+/*
+ * One field to a row, with room between them.
+ *
+ * The gap is its own rather than Material's, because the fields ask for `subscriptSizing="dynamic"` -
+ * see the template - and a dynamic subscript ends where its text ends. Two fields then sit a hint's
+ * last line apart, which reads as the hint belonging to the field below it rather than above it.
+ */
 .field {
   width: 100%;
-  margin-bottom: 8px;
+  margin-bottom: 20px;
 }
 
 .checkbox-row {
@@ -55,4 +62,18 @@
 /* Hidden, but still the thing that opens the picker - see the template. */
 .file-input {
   display: none;
+}
+
+/*
+ * What the dialog says before it asks anything - see the `note` field type.
+ *
+ * The same yellow a details page gives a caveat about the resource it is showing, because it is the
+ * same thing: not a failure, but something to have read before going through with it.
+ */
+.caution {
+  margin: 0 0 20px 0;
+  padding: 12px 16px;
+  border-radius: 4px;
+  background: #fff8e1;
+  font-size: small;
 }
