@@ -1,0 +1,226 @@
+<h2 mat-dialog-title>Deploy application</h2>
+<mat-dialog-content class="mat-typography" data-form-type="other">
+
+    <p class="intro">
+        Administrator only. The application is created <strong>stopped</strong> &mdash; start it
+        afterwards. Its artifact is either one deployed here before, or a build uploaded from this
+        dialog as part of creating it.
+    </p>
+
+    <div class="columns">
+
+        <!-- What the application is: its name, what starts it, and whether it stays up. -->
+        <div class="column">
+
+            <mat-form-field class="field" subscriptSizing="dynamic">
+                <mat-label>Application ID</mat-label>
+                <input [(ngModel)]="applicationId" autocomplete="off" data-1p-ignore data-form-type="other"
+                       data-lpignore="true" matInput name="applicationId" placeholder="e.g. inbox">
+                <mat-hint>Unique within the account and namespace. Everything it owns is named after it.</mat-hint>
+            </mat-form-field>
+
+            <mat-form-field class="field" subscriptSizing="dynamic">
+                <mat-label>Runtime</mat-label>
+                <mat-select [(ngModel)]="runtime" name="runtime">
+                    @for (option of runtimes; track option) {
+                        <mat-option [value]="option">{{ option }}</mat-option>
+                    }
+                </mat-select>
+                <mat-hint>
+                    Java is the only one that comes in versions: a host runs several JDKs, and a jar built
+                    for 25 does not start under 21. Plain JAVA is whichever one the host calls java.
+                </mat-hint>
+            </mat-form-field>
+
+            <mat-form-field class="field" subscriptSizing="dynamic">
+                <mat-label>Type</mat-label>
+                <mat-select (selectionChange)="typeChanged()" [(ngModel)]="type" name="type">
+                    @for (option of types; track option) {
+                        <mat-option [value]="option">{{ option }}</mat-option>
+                    }
+                </mat-select>
+                <mat-hint>
+                    @if (isJob) {
+                        Runs to completion: exit 0 is success, and nothing restarts it.
+                    } @else {
+                        Started and kept up: an exit is a fault, and the pool is held at its instance count.
+                    }
+                </mat-hint>
+            </mat-form-field>
+
+            <mat-form-field class="field" subscriptSizing="dynamic">
+                <mat-label>Schedule{{ isJob ? '' : ' (jobs only)' }}</mat-label>
+                <input [(ngModel)]="schedule" [disabled]="!isJob"
+                       [placeholder]="isJob ? 'e.g. 0 3 * * *  or  @daily' : 'jobs only'" autocomplete="off"
+                       data-1p-ignore data-form-type="other" data-lpignore="true" matInput name="schedule">
+                <mat-hint>
+                    @if (isJob) {
+                        Five cron fields, or an &#64;daily-style name, in UTC. Left empty, the job runs only
+                        when it is started. EAP parses this before storing it, so an expression it cannot
+                        read is refused here rather than silently never firing.
+                    } @else {
+                        A schedule belongs to a job. A process is kept running, so there is nothing to start
+                        on a timer.
+                    }
+                </mat-hint>
+            </mat-form-field>
+
+            <mat-form-field class="field" subscriptSizing="dynamic">
+                <mat-label>Runs as (optional)</mat-label>
+                <input [(ngModel)]="user" autocomplete="off" data-1p-ignore data-form-type="other"
+                       data-lpignore="true" matInput name="user"
+                       placeholder="leave empty for a dedicated principal">
+                <mat-hint>
+                    @if (user.trim()) {
+                        The application acts as this user, who must already exist and already have an
+                        access key.
+                    } @else {
+                        EAP creates a principal of its own for this application, with its own access key,
+                        and deletes it with the application &mdash; so no person's credentials are involved.
+                    }
+                </mat-hint>
+            </mat-form-field>
+
+            <div class="pair">
+                <mat-form-field class="field" subscriptSizing="dynamic">
+                    <mat-label>Memory per instance</mat-label>
+                    <input [(ngModel)]="memoryLimit" autocomplete="off" data-1p-ignore data-form-type="other"
+                           data-lpignore="true" matInput name="memoryLimit" placeholder="e.g. 512M or 2G">
+                </mat-form-field>
+                <mat-form-field class="field" subscriptSizing="dynamic">
+                    <mat-label>CPUs per instance</mat-label>
+                    <input [(ngModel)]="cpuLimit" autocomplete="off" data-1p-ignore data-form-type="other"
+                           data-lpignore="true" matInput name="cpuLimit" placeholder="e.g. 1.5">
+                </mat-form-field>
+            </div>
+            <p [class.problem]="!!limitsProblem" class="pair-hint">
+                {{ limitsProblem || limitsHint }}
+            </p>
+
+            <div class="pair">
+                <mat-form-field class="field" subscriptSizing="dynamic">
+                    <mat-label>Min instances</mat-label>
+                    <input [(ngModel)]="minInstances" matInput name="minInstances" type="number">
+                </mat-form-field>
+                <mat-form-field class="field" subscriptSizing="dynamic">
+                    <mat-label>Max instances</mat-label>
+                    <input [(ngModel)]="maxInstances" matInput name="maxInstances" type="number">
+                </mat-form-field>
+            </div>
+            <p class="pair-hint">
+                The manager keeps at least the first and never more than the second. It is created
+                stopped either way, so nothing starts until you ask it to.
+            </p>
+        </div>
+
+        <!-- What it is made of: the artifact and the declaration, both files in the same bucket. -->
+        <div class="column">
+
+            <mat-form-field class="field" subscriptSizing="dynamic">
+                <mat-label>Artifact bucket</mat-label>
+                <input [(ngModel)]="bucket" autocomplete="off" data-1p-ignore data-form-type="other"
+                       data-lpignore="true" matInput name="bucket">
+                <mat-hint>A bucket name, not an ERN. The artifact and the declaration both go here.</mat-hint>
+            </mat-form-field>
+
+            <mat-form-field class="field" subscriptSizing="dynamic">
+                <mat-label>Artifact key</mat-label>
+                <input (ngModelChange)="artifactChanged($event)" [ngModel]="artifact" autocomplete="off"
+                       data-1p-ignore data-form-type="other" data-lpignore="true" matInput name="artifact"
+                       placeholder="object key, e.g. euclid-inbox-app.jar">
+                <mat-hint>An artifact deployed here before, or pick a file below to upload under this key.</mat-hint>
+            </mat-form-field>
+
+            <div class="row">
+                <button (click)="build.click()" mat-stroked-button type="button">
+                    <mat-icon>upload</mat-icon>
+                    Upload...
+                </button>
+                <button [disabled]="existingArtifacts.length === 0" [matMenuTriggerFor]="existing" mat-stroked-button
+                        matTooltip="Use the artifact of an application deployed already - its key, version and runtime. Nothing is uploaded."
+                        type="button">
+                    <mat-icon>inventory_2</mat-icon>
+                    Existing...
+                </button>
+                <input #build (change)="chooseFile($event)" [accept]="artifactTypes" class="file-input" type="file">
+                <mat-menu #existing="matMenu">
+                    @for (application of existingArtifacts; track application.applicationId) {
+                        <button (click)="useExisting(application)" mat-menu-item>
+                            <span class="existing-id">
+                                {{ application.applicationId }}{{ application.type === 'JOB' ? '  ·  job' : '' }}
+                            </span>
+                            <span class="existing-build">
+                                {{ application.artifactKey }}{{ application.version ? '  ·  ' + application.version : '' }}
+                                &nbsp;·&nbsp; {{ application.runtime }}
+                            </span>
+                        </button>
+                    }
+                </mat-menu>
+            </div>
+            @if (file) {
+                <p class="picked">
+                    {{ file.name }} ({{ byteConversion(file.size) }}) &mdash; uploaded under the artifact key
+                    when you press Deploy.
+                    <button (click)="clearFile()" aria-label="Clear" mat-icon-button matTooltip="Do not upload a file">
+                        <mat-icon class="inline-icon">close</mat-icon>
+                    </button>
+                </p>
+            }
+
+            <mat-form-field class="field" subscriptSizing="dynamic">
+                <mat-label>Version</mat-label>
+                <input (ngModelChange)="versionTyped($event)" [ngModel]="version" autocomplete="off" data-1p-ignore
+                       data-form-type="other" data-lpignore="true" matInput name="version" placeholder="e.g. 1.4.0">
+                <mat-hint>
+                    Read out of the artifact key where it carries one ("orders-1.4.0.jar" is 1.4.0). A build
+                    whose name has no version &mdash; a native executable, usually &mdash; needs one typed
+                    here: EAP stores it on the definition, and a redeploy is measured against it.
+                </mat-hint>
+            </mat-form-field>
+
+            <mat-form-field class="field" subscriptSizing="dynamic">
+                <mat-label>Command (optional)</mat-label>
+                <input [(ngModel)]="command" autocomplete="off" data-1p-ignore data-form-type="other"
+                       data-lpignore="true" matInput name="command">
+                <mat-hint>Overrides what the runtime would start the artifact with.</mat-hint>
+            </mat-form-field>
+
+            <div class="declaration">
+                <span class="declaration-label">Declaration (optional)</span>
+                <div class="row">
+                    <button (click)="picker.click()" mat-stroked-button type="button">
+                        <mat-icon>description</mat-icon>
+                        Choose file...
+                    </button>
+                    @if (declarationName) {
+                        <button (click)="clearDeclaration()" mat-button type="button">Clear</button>
+                    }
+                    <input #picker (change)="chooseDeclaration($event)" [accept]="declarationTypes"
+                           class="file-input" type="file">
+                </div>
+                @if (declarationError) {
+                    <p class="problem">{{ declarationError }}</p>
+                } @else if (declarationName) {
+                    <p class="picked">
+                        {{ declarationName }} &mdash; {{ declarationSummary }}. Stored as
+                        <code>{{ declarationKey }}</code> beside the artifact and applied as part of
+                        creating the application: what it says this application owns is created, and
+                        access to what somebody else owns is granted.
+                    </p>
+                } @else {
+                    <p class="declaration-hint">
+                        A JSON file naming the queues and topics this application owns, and the resources
+                        somebody else owns that it has to reach. It can also be deployed later from the
+                        application's own page. One file here; the CLI merges a whole
+                        <code>euclid/</code> folder.
+                    </p>
+                }
+            </div>
+        </div>
+    </div>
+</mat-dialog-content>
+
+<mat-dialog-actions align="end">
+    <button mat-button mat-dialog-close tabindex="-1">Cancel</button>
+    <button (click)="deploy()" [disabled]="!valid" mat-button>Deploy</button>
+</mat-dialog-actions>

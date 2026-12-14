@@ -169,6 +169,19 @@ export class EsmObjectListComponent extends EuclidListComponent<EsmObject> {
         this.bucketErn = this.route.snapshot.paramMap.get('bucketErn') ?? '';
         this.parent = this.bucketErn;
         this.delimiter = LEVEL_SEPARATOR;
+
+        // Opened at a folder when somebody arrived from somewhere that knows which one - a transfer
+        // server's home, say. Set before the first load rather than opened afterwards, so the page asks
+        // one question instead of reading the root and then the folder. A level, not a search: the box
+        // stays empty and the breadcrumb goes up from here, since the folder is where this starts and
+        // not what is being looked for.
+        // Through `levelOf` so a folder named without its trailing separator still opens as one. No
+        // further tidying: a key is an opaque string in ESM, so a doubled or leading slash can be part
+        // of a real prefix and collapsing it would look for keys nobody stored.
+        this.levelValue = levelOf(this.route.snapshot.queryParamMap.get('folder') ?? '');
+        this.prefixValue = this.levelValue;
+        this.prefixSet = this.prefixValue !== '';
+
         super.ngOnInit();
         this.loadDirectories();
         // The page of objects arrives through the store; the folders are read beside it. Either half

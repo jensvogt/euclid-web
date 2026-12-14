@@ -9,6 +9,20 @@ import {parentRouteOf} from '../metrics/euclid-modules';
 import {FieldValue, ResourceAddData, ResourceAddDialog, ResourceField} from '../resource-add/resource-add.component';
 
 /**
+ * How wide a dialog asking for fields is.
+ *
+ * A fixed width rather than a share of the window, because what sets it is the text in it and not the
+ * screen it is on: a field's hint says what a figure means and what the server will do with it, and
+ * those sentences read at a width of their own. A percentage made a dialog on a wide screen too wide
+ * for a sentence and one on a narrow screen too narrow to fit a hint in three lines.
+ *
+ * `maxWidth` is in viewport units so a small window still gets the whole dialog rather than one that
+ * reaches past its edges; Material's own default of `80vw` would not come into play below 900px.
+ */
+const DIALOG_WIDTH = '720px';
+const DIALOG_MAX_WIDTH = '92vw';
+
+/**
  * What a view that acts on euclid's resources does, whatever shape it has.
  *
  * Every such view ends an action the same way - ask if it cannot be undone, call the module service, read
@@ -120,8 +134,8 @@ export abstract class EuclidResourceComponent {
         const dialogConfig = new MatDialogConfig();
         dialogConfig.disableClose = true;
         dialogConfig.autoFocus = true;
-        dialogConfig.width = '32%';
-        dialogConfig.minWidth = '360px';
+        dialogConfig.width = DIALOG_WIDTH;
+        dialogConfig.maxWidth = DIALOG_MAX_WIDTH;
         dialogConfig.data = {title: title, fields: fields, confirm: confirm} as ResourceAddData;
 
         this.dialog.open(ResourceAddDialog, dialogConfig).afterClosed()
@@ -143,8 +157,8 @@ export abstract class EuclidResourceComponent {
         const dialogConfig = new MatDialogConfig();
         dialogConfig.disableClose = true;
         dialogConfig.autoFocus = true;
-        dialogConfig.width = '32%';
-        dialogConfig.minWidth = '360px';
+        dialogConfig.width = DIALOG_WIDTH;
+        dialogConfig.maxWidth = DIALOG_MAX_WIDTH;
         dialogConfig.data = {title: title, fields: fields, confirm: confirm} as ResourceAddData;
 
         this.dialog.open(ResourceAddDialog, dialogConfig).afterClosed()

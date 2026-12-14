@@ -198,6 +198,20 @@ export class EsmService {
         );
     }
 
+    /**
+     * One bucket's ERN, by name.
+     *
+     * For the one case where a name is what is in hand and an ERN is what is needed: an upload takes an
+     * ERN, and a deployment names its bucket. Resolved by the server in the caller's own account and
+     * namespace - the same pair `create-bucket` built the ERN from - so it means "my bucket of that
+     * name" and cannot reach another account's bucket called the same thing.
+     */
+    getBucketErn(name: string): Observable<string> {
+        return this.http.call<Record<string, unknown>>(TARGET, 'get-bucket-ern', {name: name}).pipe(
+            map((response: Record<string, unknown>) => String(response['ern'] ?? '')),
+        );
+    }
+
     createBucket(name: string, internal = false): Observable<unknown> {
         return this.http.call(TARGET, 'create-bucket', {name: name, internal: internal});
     }

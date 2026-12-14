@@ -38,6 +38,18 @@ export interface ListQueryProps {
     delimiter?: string;
 
     /**
+     * Which kind of the things a listing holds this view is showing, where it shows them apart.
+     *
+     * One listing, read two ways: EAP's applications are services and jobs, and a finished job is not
+     * a stopped service - so they are listed under a tab each rather than mixed into one table whose
+     * State column means two things. The kind goes on the action because the paging has to follow it:
+     * a page of ten jobs is cut from the jobs, and the total under the paginator counts them.
+     *
+     * Empty everywhere else, which is every listing whose things are all of one kind.
+     */
+    kind?: string;
+
+    /**
      * The ERN of the thing being listed into, for the views that list a resource's contents.
      *
      * A queue's messages and a bucket's objects are pages like any other, but of one parent rather than of

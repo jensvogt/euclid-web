@@ -1,4 +1,4 @@
-import {Component, OnDestroy, OnInit, inject, ChangeDetectionStrategy} from '@angular/core';
+import {Component, OnDestroy, OnInit, inject} from '@angular/core';
 import {AsyncPipe} from '@angular/common';
 import {ActivatedRoute, RouterLink} from '@angular/router';
 import {CdkCopyToClipboard} from '@angular/cdk/clipboard';
@@ -11,18 +11,21 @@ import {MatTableModule} from '@angular/material/table';
 import {MatTabsModule} from '@angular/material/tabs';
 import {MatTooltip} from '@angular/material/tooltip';
 import {Store} from '@ngrx/store';
-import {interval, map, Observable, Subscription} from 'rxjs';
+import {combineLatest, interval, map, Observable, Subscription} from 'rxjs';
 import type {Application, EgressLimits, EgressSite, EgressSites} from 'euclid-ndk';
 
 import {namespaceOf} from '../../../services/euclid-http.service';
 import {dateConversion} from '../../../shared/date-utils.component';
 import {FooterComponent} from '../../../shared/footer/footer.component';
 import {autoReloadPeriod} from '../../../shared/list/euclid-list.component';
+import {LogInstance, LogViewerComponent} from '../../../shared/logs/log-viewer.component';
 import {EuclidResourceComponent} from '../../../shared/resource/euclid-resource.component';
 import {ResourceTag} from '../../../shared/tags/resource-tags.component';
-import {EapService, EGRESS_ALL_SITES, LOG_LEVELS, STATE_RUNNING} from '../service/eap.service';
+import {EsmService} from '../../esm/service/esm.service';
+import {EapService, EGRESS_ALL_SITES, isJob, LOG_LEVELS, NO_LIMIT, STATE_RUNNING} from '../service/eap.service';
+import {deployArtifact, redeployFields, redeployTitle} from '../service/redeploy';
+import {applyScaleAndLimits, limitsText, scaleAndLimitFields} from '../service/scale-and-limits';
 import {eapApplicationDetailsActions, eapApplicationDetailsSelectors} from './state/eap-application-details.state';
-import {textOf} from '../../../shared/resource-add/resource-add.component';
 
 /**
  * One deployed application: what euclid runs, as what, how much of it, and what is answering now.
@@ -40,7 +43,6 @@ import {textOf} from '../../../shared/resource-add/resource-add.component';
     templateUrl: './eap-application-details.component.html',
     styleUrls: ['../../../shared/resource/details.component.scss'],
     standalone: true,
-    changeDetection: ChangeDetectionStrategy.Eager,
     imports: [
         MatCard,
         MatCardHeader,
@@ -56,6 +58,7 @@ import {textOf} from '../../../shared/resource-add/resource-add.component';
         RouterLink,
         AsyncPipe,
         FooterComponent,
+        LogViewerComponent,
     ],
 })
 export class EapApplicationDetailsComponent extends EuclidResourceComponent implements OnInit, OnDestroy {
@@ -74,6 +77,9 @@ export class EapApplicationDetailsComponent extends EuclidResourceComponent impl
 
     error$!: Observable<string | null>;
 
+    /** The pool, as the log viewer's picker wants it: what is running, and where. */
+    logInstances$!: Observable<LogInstance[]>;
+
     readonly instanceColumns = ['instanceId', 'pid', 'host', 'httpPort'];
     readonly environmentColumns = ['key', 'value', 'actions'];
     readonly resourceColumns = ['ern', 'actions'];
@@ -89,10 +95,14 @@ export class EapApplicationDetailsComponent extends EuclidResourceComponent impl
     protected readonly namespaceOf = namespaceOf;
     protected readonly running = STATE_RUNNING;
     protected readonly allSites = EGRESS_ALL_SITES;
+    protected readonly isJob = isJob;
+    protected readonly limitsText = limitsText;
+    protected readonly noLimit = NO_LIMIT;
 
     private readonly store = inject(Store);
     private readonly route = inject(ActivatedRoute);
     private readonly eapService = inject(EapService);
+    private readonly esmService = inject(EsmService);
 
     private updateSubscription: Subscription | undefined;
 
@@ -104,6 +114,8 @@ export class EapApplicationDetailsComponent extends EuclidResourceComponent impl
         this.egress$ = this.store.select(eapApplicationDetailsSelectors.selectEgress);
         this.egressSites$ = this.egress$.pipe(map(egress => egressSitesOf(egress)));
         this.error$ = this.store.select(eapApplicationDetailsSelectors.selectError);
+        this.logInstances$ = combineLatest([this.application$, this.hosts$])
+            .pipe(map(([application, hosts]) => logInstancesOf(application, hosts)));
         this.load();
         this.updateSubscription = interval(autoReloadPeriod()).subscribe(() => this.load());
     }
@@ -139,9 +151,24 @@ export class EapApplicationDetailsComponent extends EuclidResourceComponent impl
         return host.length > 0 ? host : 'manager';
     }
 
+    /**
+     * Which nodes this application may be placed on, as a value.
+     *
+     * Empty is the ordinary case and the one worth spelling out: no labels means the manager runs the
+     * application itself rather than handing it to a worker node, which is a different thing from "any
+     * node will do".
+     */
+    nodeLabelsText(application: Application): string {
+        const labels = Object.entries(application.nodeLabels ?? {});
+        if (labels.length === 0) {
+            return 'none - the manager runs it itself';
+        }
+        return labels.map(([key, value]) => `${key}=${value}`).sort((left, right) => left.localeCompare(right)).join(', ');
+    }
+
     /** The command line as it would be typed, which is what a `command` and its arguments amount to. */
     commandLine(application: Application): string {
-        return [application.command, ...(application.arguments ?? [])].filter(Boolean).join(' ') || '-';
+        return [application.command, ...(application.arguments ?? [])].filter(part => part).join(' ') || '-';
     }
 
     // -- running it ----------------------------------------------------------------------------------
@@ -173,56 +200,39 @@ export class EapApplicationDetailsComponent extends EuclidResourceComponent impl
     /**
      * Points it at a new build of itself.
      *
-     * Both fields default to what is deployed, which is what a rebuilt artifact stored under the same key
-     * wants. A redeploy that would change neither the version nor the checksum is refused by the server
-     * rather than restarting the instances for nothing.
+     * The same dialog the list offers from a row's menu, with the same fields - see
+     * {@link import("../service/redeploy.js").redeployFields}. It was a narrower one here, asking only
+     * for a key and a version, which made "redeploy" mean one thing on the list and another on this
+     * page: no way to upload a build, and no way to insist on one the server would otherwise refuse.
      */
     redeployApplication(application: Application): void {
         this.addThen(
-            'Redeploy ' + application.applicationId,
-            [
-                {name: 'artifact', label: 'Artifact key', value: application.artifactKey},
-                {name: 'version', label: 'Version', value: application.version},
-            ],
-            values => this.eapService.redeployApplication(
-                application.applicationId,
-                textOf(values['artifact']),
-                textOf(values['version']),
-            ),
+            redeployTitle(application),
+            redeployFields(application),
+            values => deployArtifact(this.eapService, this.esmService, this.snackBar, application, values),
             'Redeploy requested',
             'Redeploy',
         );
     }
 
     /**
-     * How many instances the manager keeps. Both at once, since the pair has to make sense together.
+     * How big the pool may be, and what one instance of it may use.
      *
-     * Through `scale-application` rather than `update-application`, though the latter writes the same two
-     * fields: an update stamps the modification date, and the manager restarts a pool whose application
-     * changed since it started it. Scaling that way stopped and started every instance - at the moment
-     * somebody asked for more capacity, which is the worst moment for it. This changes the bounds and
-     * leaves the running instances alone; the pool moves toward them on the next reconcile.
+     * One dialog for the four, because they are one decision - the same one the list offers from a row's
+     * menu, and the reasoning is with the fields in
+     * {@link import("../service/scale-and-limits.js").scaleAndLimitFields}.
+     *
+     * Through `scale-application` and `set-application-limits` rather than `update-application`, though
+     * the latter writes all four fields: an update stamps the modification date, and the manager restarts
+     * a pool whose application changed since it started it. Scaling that way stopped and started every
+     * instance - at the moment somebody asked for more capacity, which is the worst moment for it.
      */
-    setScale(application: Application): void {
+    setScaleAndLimits(application: Application): void {
         this.addThen(
-            'Instances of ' + application.applicationId,
-            [
-                {name: 'minInstances', label: 'Minimum', type: 'number', required: true, value: application.minInstances},
-                {
-                    name: 'maxInstances',
-                    label: 'Maximum',
-                    type: 'number',
-                    required: true,
-                    value: application.maxInstances,
-                    hint: 'The manager keeps at least the minimum and never more than the maximum.'
-                        + ' Nothing is restarted by this.',
-                },
-            ],
-            values => this.eapService.scaleApplication(application.applicationId, {
-                minInstances: Number(values['minInstances']),
-                maxInstances: Number(values['maxInstances']),
-            }),
-            'Instance count changed',
+            'Scale and limits of ' + application.applicationId,
+            scaleAndLimitFields(application),
+            values => applyScaleAndLimits(this.eapService, application, values),
+            'Scale and limits changed',
             'Save',
         );
     }
@@ -239,7 +249,7 @@ export class EapApplicationDetailsComponent extends EuclidResourceComponent impl
                 value: application.logLevel,
                 hint: "Empty puts it back under the installation's own logging configuration.",
             }],
-            values => this.eapService.setLogLevel(application.applicationId, textOf(values['level'])),
+            values => this.eapService.setLogLevel(application.applicationId, String(values['level'])),
             'Log level changed',
             'Save',
         );
@@ -287,7 +297,7 @@ export class EapApplicationDetailsComponent extends EuclidResourceComponent impl
             values => this.eapService.updateApplication(application.applicationId, {
                 environment: {
                     ...(application.environment ?? {}),
-                    [variable ? variable.key : textOf(values['key'])]: textOf(values['value']),
+                    [variable ? variable.key : String(values['key'])]: String(values['value']),
                 },
             }),
             variable ? 'Variable changed' : 'Variable added',
@@ -385,7 +395,7 @@ export class EapApplicationDetailsComponent extends EuclidResourceComponent impl
             ],
             values => this.eapService.setEgressLimit(
                 application.applicationId,
-                site ? site.site : textOf(values['site']).trim(),
+                site ? site.site : String(values['site']).trim(),
                 {
                     requestsPerSecond: Number(values['requestsPerSecond']),
                     burst: Number(values['burst']),
@@ -431,6 +441,26 @@ export class EapApplicationDetailsComponent extends EuclidResourceComponent impl
             'Variable deleted',
         );
     }
+}
+
+/**
+ * The pool as the log viewer's picker wants it, so it has instances in it before Follow is pressed.
+ *
+ * The gateway's own answer to a watch carries reachability and anything the pool has not caught up with,
+ * and the viewer joins the two - see
+ * {@link import("../../../shared/logs/log-viewer.component.js").LogViewerComponent.instanceChoices}. This
+ * half is what the page already knows: an endpoint and the machine EMM says it is on.
+ */
+function logInstancesOf(application: Application | null, hosts: Record<string, string>): LogInstance[] {
+    return (application?.endpoints ?? []).map(endpoint => ({
+        instanceId: endpoint.instanceId,
+        // An empty host is the manager's own, which is what every instance on an installation with no
+        // workers carries - see `host()` above, which says the same thing in a table cell.
+        host: hosts[endpoint.instanceId] || (endpoint.instanceId in hosts ? 'manager' : ''),
+        // Everything with an endpoint is running: an instance is listed once it answers.
+        state: STATE_RUNNING,
+        available: true,
+    }));
 }
 
 /**

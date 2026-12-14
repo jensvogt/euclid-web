@@ -102,6 +102,10 @@
                                     matTooltip="Ask it to start or stop. The manager acts on it; the state follows.">
                                 <mat-icon>{{ server.state === running ? 'stop' : 'play_arrow' }}</mat-icon>
                             </button>
+                            <button (click)="showFiles(server)" [matTooltip]="filesTooltip(server)"
+                                    [matTooltipShowDelay]="1000" aria-label="Files" mat-icon-button>
+                                <mat-icon>folder_open</mat-icon>
+                            </button>
                             <button [matTooltipShowDelay]="1000" aria-label="Bucket" mat-icon-button
                                     matTooltip="Show the bucket it serves"
                                     [routerLink]="['/esm-bucket-list', 'bucket', server.bucketErn]">

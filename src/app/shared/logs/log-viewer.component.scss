@@ -1,0 +1,163 @@
+/**
+ * The log viewer: a header of controls, a filter row, and the lines.
+ *
+ * The lines are the only part with a look of its own worth writing down. They are monospace because a
+ * log is columns of text that somebody is scanning rather than reading - the timestamp, the level and
+ * the instance line up down the page only in a fixed-width font - and on a dark ground because that is
+ * what every other tail of a log is on, from a terminal to a journal viewer, and because it tells the
+ * one part of a details page that is machine output apart from the parts that are euclid's own.
+ */
+
+.log-header {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.log-status {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+/* Following, but not yet acknowledged: amber until the gateway has the watch, then green. */
+.dot {
+  flex: 0 0 auto;
+  width: 8px;
+  height: 8px;
+  border-radius: 4px;
+  background: #ffb545;
+
+  &.live {
+    background: #4cd97b;
+  }
+}
+
+.status {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: small;
+  opacity: 0.75;
+
+  /* A refused watch, and instances that cannot be reached: the two things worth noticing here. */
+  &.failed {
+    color: #b3261e;
+    opacity: 1;
+  }
+
+  &.caution {
+    color: #8a6d00;
+    opacity: 1;
+  }
+}
+
+.log-controls {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+/* Wide enough for an instance and the host it is on, which is what makes the picker readable. */
+.instance-field {
+  width: 320px;
+}
+
+.backlog-field {
+  width: 140px;
+}
+
+.log-filter {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-top: 12px;
+}
+
+.filter-field {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+/**
+ * The lines, in a box of a fixed height that scrolls.
+ *
+ * Fixed rather than grown to fit: a tail has no length worth designing around, and a box that grows with
+ * it moves the footnote - and anything the page puts after it - further away with every line that
+ * arrives. 60vh so that a maximised window shows more of it than a small one.
+ */
+.log-lines {
+  height: 60vh;
+  min-height: 240px;
+  overflow-y: auto;
+  margin-top: 12px;
+  padding: 8px 12px;
+  border-radius: 8px;
+  background: #14161b;
+  border: 1px solid #2c313c;
+  font-family: monospace;
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+/**
+ * One line: the fixed columns, then the message, which wraps.
+ *
+ * `anywhere` rather than `break-word`: a log line is as often one long token - a URL, a stack frame, a
+ * base64 payload - as it is a sentence, and a token wider than the box would otherwise be pushed out of
+ * it and need a horizontal scrollbar to read. The columns before it keep their place on a wrapped line,
+ * so a message of several lines still reads as one entry.
+ */
+.log-line {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  color: #c4c9d1;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+
+  &.level-error {
+    color: #ff6b6b;
+  }
+
+  &.level-warning {
+    color: #ffb545;
+  }
+
+  &.level-quiet {
+    color: #6b7280;
+  }
+}
+
+.log-time,
+.log-level,
+.log-instance,
+.log-stream {
+  flex: 0 0 auto;
+  opacity: 0.8;
+}
+
+.log-level {
+  white-space: pre;
+}
+
+.log-message {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.log-empty {
+  margin: 0;
+  padding: 16px;
+  text-align: center;
+  color: #6b7280;
+}
+
+.log-footnote {
+  margin: 12px 0 0 0;
+  font-size: small;
+  opacity: 0.75;
+}

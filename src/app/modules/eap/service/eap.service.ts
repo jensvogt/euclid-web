@@ -74,15 +74,64 @@ function gibText(mb: number): string {
 }
 
 export const RUNTIME_JAVA = 'JAVA';
+export const RUNTIME_JAVA21 = 'JAVA21';
+export const RUNTIME_JAVA25 = 'JAVA25';
 export const RUNTIME_PYTHON = 'PYTHON';
 export const RUNTIME_NODEJS = 'NODEJS';
 export const RUNTIME_BINARY = 'BINARY';
-export const RUNTIMES = [RUNTIME_JAVA, RUNTIME_PYTHON, RUNTIME_NODEJS, RUNTIME_BINARY];
+export const RUNTIME_RUST = 'RUST';
+
+/**
+ * Every runtime the server will store, in the order it declares them.
+ *
+ * Java is the only one that comes in versions, and deliberately: a host runs several JDKs and a jar
+ * built for 25 does not start under 21 at all, so the version is asked for by name rather than left to
+ * whichever `java` the manager finds first. Plain `JAVA` still means exactly that - whichever one the
+ * host calls `java` - and is what everything deployed before the versioned ones runs under.
+ */
+export const RUNTIMES = [
+    RUNTIME_JAVA, RUNTIME_JAVA21, RUNTIME_JAVA25, RUNTIME_PYTHON, RUNTIME_NODEJS, RUNTIME_BINARY, RUNTIME_RUST,
+];
 
 export const LOG_LEVELS = ['trace', 'debug', 'info', 'warning', 'error', 'fatal', 'off'];
 
 export const STATE_RUNNING = 'RUNNING';
 export const STATE_STOPPED = 'STOPPED';
+
+/**
+ * What finishing means for an application, and so whether an exit is a fault.
+ *
+ * A JOB runs to completion and nothing restarts it; a PROCESS is held at its instance count. An
+ * application stored before the field existed reads as PROCESS, and a type this UI does not know reads
+ * as itself rather than being mapped onto one of the two - so "not a job" is the test, never "is a
+ * process". See euclid-ndk's `Application.type`.
+ */
+export const TYPE_PROCESS = 'PROCESS';
+export const TYPE_JOB = 'JOB';
+
+/** The two halves the application list shows apart - see {@link ListQueryProps.kind}. */
+export const KIND_SERVICES = 'services';
+export const KIND_JOBS = 'jobs';
+
+/** Whether this application is a job: something that runs and finishes, rather than something kept up. */
+export function isJob(application: Application): boolean {
+    return application.type === TYPE_JOB;
+}
+
+/**
+ * Whether an application belongs in the half of the list being shown.
+ *
+ * An empty kind is every application, which is what a caller asking for the listing itself gets.
+ */
+export function ofKind(application: Application, kind: string): boolean {
+    if (kind === KIND_JOBS) {
+        return isJob(application);
+    }
+    if (kind === KIND_SERVICES) {
+        return !isJob(application);
+    }
+    return true;
+}
 
 /**
  * The site standing for every site of an application that has no limit of its own.
@@ -91,6 +140,28 @@ export const STATE_STOPPED = 'STOPPED';
  * a permit for it, which is why its row reports no tokens, nothing in flight and no last use.
  */
 export const EGRESS_ALL_SITES = '*';
+
+/**
+ * Everything `create-application` takes beyond the four it requires.
+ *
+ * Every field is optional and every one of them is a decision somebody can decline to make: a version
+ * read out of the artifact name, the default runtime command, one instance, no limits, a technical
+ * principal of euclid's own making, and a long-running process rather than a job.
+ */
+export interface CreateApplicationOptions {
+    version?: string;
+    command?: string;
+    minInstances?: number;
+    maxInstances?: number;
+    /** `PROCESS` or `JOB`. Left out, the server stores a `PROCESS`. */
+    type?: string;
+    /** A cron expression, in UTC. Only on a `JOB`; the server refuses it on anything else. */
+    schedule?: string;
+    /** An existing principal to run as. Empty is a dedicated one euclid makes and deletes with it. */
+    user?: string;
+    memoryLimitMb?: number;
+    cpuLimit?: number;
+}
 
 export const DEFAULT_MIN_INSTANCES = 1;
 export const DEFAULT_MAX_INSTANCES = 1;
@@ -121,16 +192,29 @@ export class EapService {
      * EAP answers with every match at once - an installation has tens of applications rather than thousands -
      * so the page a list view needs is cut here. Sorting and paging are therefore local to the browser for
      * this module, unlike the eight that page at the server.
+     *
+     * `kind` narrows it to services or to jobs before any of that happens, which is what makes the two
+     * tabs two listings: the total belongs to the tab being shown, so its paginator counts jobs rather
+     * than everything and page three of the services is not page three of the applications.
      */
-    listApplications(prefix = '', pageSize = 10, pageIndex = 0, sortColumn = 'applicationId', sortDirection: 'asc' | 'desc' = 'asc', matchType = ''): Observable<Page<Application>> {
+    listApplications(
+        prefix = '',
+        pageSize = 10,
+        pageIndex = 0,
+        sortColumn = 'applicationId',
+        sortDirection: 'asc' | 'desc' = 'asc',
+        matchType = '',
+        kind = '',
+    ): Observable<Page<Application>> {
         return this.http.all<Application>(TARGET, 'list-applications', 'applications', {prefix: prefix, matchType: matchType}).pipe(
             map((items: Application[]) => {
-                const sorted = [...items].sort((left, right) => compare(left, right, sortColumn));
+                const matching = items.filter(application => ofKind(application, kind));
+                const sorted = [...matching].sort((left, right) => compare(left, right, sortColumn));
                 if (sortDirection === 'desc') {
                     sorted.reverse();
                 }
                 return {
-                    total: items.length,
+                    total: matching.length,
                     items: sorted.slice(pageIndex * pageSize, (pageIndex + 1) * pageSize),
                 };
             }),
@@ -211,9 +295,9 @@ export class EapService {
         runtime: string,
         bucket: string,
         artifact: string,
-        options: {version?: string; command?: string; minInstances?: number; maxInstances?: number} = {},
+        options: CreateApplicationOptions = {},
     ): Observable<unknown> {
-        return this.http.call(TARGET, 'create-application', {
+        const payload: Record<string, unknown> = {
             applicationId: applicationId,
             runtime: runtime,
             bucket: bucket,
@@ -224,11 +308,25 @@ export class EapService {
             environment: {},
             buckets: [],
             queues: [],
-            user: '',
+            // Empty is what gets the application a technical principal of its own - see the field's
+            // note above. A name here is a principal that has to exist and to have an access key.
+            user: options.user ?? '',
             minInstances: options.minInstances ?? DEFAULT_MIN_INSTANCES,
             maxInstances: options.maxInstances ?? DEFAULT_MAX_INSTANCES,
             readyTimeoutMs: DEFAULT_READY_TIMEOUT_MS,
-        });
+            memoryLimitMb: options.memoryLimitMb ?? NO_LIMIT,
+            cpuLimit: options.cpuLimit ?? NO_LIMIT,
+        };
+        // Left out rather than sent empty: the server reads a `type` it does not recognise as a
+        // refusal rather than as PROCESS, and it refuses a schedule on anything but a JOB - so a
+        // schedule that was typed and then abandoned when the type changed must not travel.
+        if (options.type) {
+            payload['type'] = options.type;
+        }
+        if (options.schedule) {
+            payload['schedule'] = options.schedule;
+        }
+        return this.http.call(TARGET, 'create-application', payload);
     }
 
     /**

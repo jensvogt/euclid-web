@@ -1,0 +1,131 @@
+/**
+ * The deploy dialog: two columns of fields, as euclid-rui lays them out.
+ *
+ * Wide rather than tall, and for the reason rui gives: everything here is filled in once, in one go,
+ * and a dialog that has to be scrolled hides the half of it somebody has not thought about yet.
+ */
+
+.intro {
+  margin: 0 0 20px 0;
+  opacity: 0.75;
+}
+
+/*
+ * What the application is on the left, what it is made of on the right. One column below the width
+ * where two would leave a hint three words wide.
+ */
+.columns {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0 32px;
+}
+
+@media (max-width: 900px) {
+  .columns {
+    grid-template-columns: 1fr;
+  }
+}
+
+.column {
+  min-width: 0;
+}
+
+.field {
+  width: 100%;
+  margin-bottom: 20px;
+}
+
+/*
+ * Two fields that are one decision - a memory limit and a CPU limit, a floor and a ceiling - side by
+ * side, with the hint that belongs to both of them underneath rather than under either one.
+ */
+.pair {
+  display: flex;
+  gap: 16px;
+
+  .field {
+    flex: 1 1 0;
+    margin-bottom: 4px;
+  }
+}
+
+.pair-hint {
+  margin: 0 0 20px 0;
+  font-size: small;
+  opacity: 0.6;
+}
+
+/* A refusal, said where the figure that would be refused was typed. */
+.problem {
+  margin: 0 0 20px 0;
+  font-size: small;
+  color: #8a6d00;
+}
+
+.row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 12px;
+}
+
+/* Hidden, but still the thing that opens the picker - a bare file input cannot be styled. */
+.file-input {
+  display: none;
+}
+
+/* What was picked, and what will become of it. */
+.picked {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin: 0 0 20px 0;
+  font-size: small;
+  opacity: 0.75;
+}
+
+.inline-icon {
+  font-size: 16px !important;
+  display: inline-flex;
+  vertical-align: bottom;
+}
+
+.declaration {
+  margin-bottom: 20px;
+}
+
+/* Not a `mat-form-field`, because there is nothing to type into - so the label is drawn by hand. */
+.declaration-label {
+  display: block;
+  margin-bottom: 8px;
+  font-size: small;
+  opacity: 0.75;
+}
+
+.declaration-hint {
+  margin: 0;
+  font-size: small;
+  opacity: 0.6;
+}
+
+/*
+ * One application's build, in the picker: what it is on the first line, which bytes it runs on the
+ * second. A menu item is a single row of text by default, so it is given room for two.
+ */
+::ng-deep .mat-mdc-menu-item .existing-id {
+  display: block;
+  line-height: 20px;
+}
+
+::ng-deep .mat-mdc-menu-item .existing-build {
+  display: block;
+  font-size: x-small;
+  line-height: 16px;
+  opacity: 0.6;
+}
+
+::ng-deep .mat-mdc-menu-item:has(.existing-build) {
+  height: auto;
+  padding-top: 6px;
+  padding-bottom: 6px;
+}
