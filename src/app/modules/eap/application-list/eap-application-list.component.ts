@@ -1,4 +1,4 @@
-import {Component, inject} from '@angular/core';
+import {Component, inject, ChangeDetectionStrategy} from '@angular/core';
 import {MatDialogConfig} from '@angular/material/dialog';
 import {MatTabsModule} from '@angular/material/tabs';
 import {catchError, of} from 'rxjs';
@@ -9,6 +9,7 @@ import {dateConversion} from '../../../shared/date-utils.component';
 import {EuclidListComponent} from '../../../shared/list/euclid-list.component';
 import {EUCLID_LIST_IMPORTS} from '../../../shared/list/list-imports';
 import {ListFeature} from '../../../shared/list/list-feature';
+import {textOf} from '../../../shared/resource-add/resource-add.component';
 import {EsmService} from '../../esm/service/esm.service';
 import {
     DeployDialogData,
@@ -70,6 +71,7 @@ const JOB_COLUMNS = [
     templateUrl: './eap-application-list.component.html',
     styleUrls: ['../../../shared/list/list.component.scss'],
     standalone: true,
+    changeDetection: ChangeDetectionStrategy.Eager,
     imports: [EUCLID_LIST_IMPORTS, MatTabsModule],
 })
 export class EapApplicationListComponent extends EuclidListComponent<Application> {
@@ -276,7 +278,7 @@ export class EapApplicationListComponent extends EuclidListComponent<Application
                 options: LOG_LEVELS,
                 value: application.logLevel || 'info',
             }],
-            values => this.eapService.setLogLevel(application.applicationId, String(values['level'])),
+            values => this.eapService.setLogLevel(application.applicationId, textOf(values['level'])),
             'Log level changed',
         );
     }

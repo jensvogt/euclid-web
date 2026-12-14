@@ -3,7 +3,7 @@ import {defer, mergeMap, Observable} from 'rxjs';
 import type {Application} from 'euclid-ndk';
 
 import {byteConversion} from '../../../shared/byte-utils.component';
-import {FieldValue, ResourceField} from '../../../shared/resource-add/resource-add.component';
+import {FieldValue, ResourceField, textOf} from '../../../shared/resource-add/resource-add.component';
 import {bucketNameOf, EsmService} from '../../esm/service/esm.service';
 import {EapService} from './eap.service';
 
@@ -110,8 +110,8 @@ export function deployArtifact(
 
     const chosen = values['file'];
     const file = chosen instanceof File ? chosen : null;
-    const key = String(values['artifact'] ?? '').trim() || file?.name || application.artifactKey;
-    const version = String(values['version'] ?? '').trim();
+    const key = textOf(values['artifact']).trim() || file?.name || application.artifactKey;
+    const version = textOf(values['version']).trim();
     const force = values['force'] === true;
 
     const redeploy = () => eapService.redeployApplication(application.applicationId, key, version, force);
