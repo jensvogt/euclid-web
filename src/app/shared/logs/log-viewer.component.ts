@@ -1,4 +1,4 @@
-import {Component, ElementRef, Input, OnChanges, OnDestroy, SimpleChanges, ViewChild, inject} from '@angular/core';
+import {Component, ElementRef, Input, OnChanges, OnDestroy, SimpleChanges, ViewChild, inject, ChangeDetectionStrategy} from '@angular/core';
 import {AsyncPipe} from '@angular/common';
 import {FormsModule} from '@angular/forms';
 import {CdkCopyToClipboard} from '@angular/cdk/clipboard';
@@ -56,6 +56,7 @@ const MAX_ENTRIES = 5000;
     templateUrl: './log-viewer.component.html',
     styleUrls: ['./log-viewer.component.scss'],
     standalone: true,
+    changeDetection: ChangeDetectionStrategy.Eager,
     imports: [
         MatButtonModule,
         MatCheckboxModule,
