@@ -1,5 +1,11 @@
 # euclid-web
 
+![Release](https://img.shields.io/github/v/release/jensvogt/euclid-web)
+![Downloads](https://img.shields.io/github/downloads/jensvogt/euclid-web/total)
+![License](https://img.shields.io/github/license/jensvogt/euclid-web)
+![Language](https://img.shields.io/github/languages/top/jensvogt/euclid-web)
+![CI](https://img.shields.io/github/actions/workflow/status/jensvogt/euclid-web/release.yml)
+
 An Angular admin UI for the [euclid](https://github.com/jensvogt/euclid) server, laid out like
 [awsmock-ui](https://github.com/jensvogt/awsmock-ui): the same blue toolbar with a module jump box, the same
 dashboard of navigation cards, and the same list views - a card header with the count and its action icons, a

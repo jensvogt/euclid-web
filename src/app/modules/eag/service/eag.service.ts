@@ -1,6 +1,6 @@
 import {Injectable} from '@angular/core';
 import {map, Observable} from 'rxjs';
-import type {Listener, Route} from 'euclid-ndk';
+import type {AllowedSources, Listener, Route} from 'euclid-ndk';
 
 import {EuclidHttpService, namespaceOf, Page} from '../../../services/euclid-http.service';
 import {textFrom} from '../../../shared/text-utils';
@@ -14,6 +14,15 @@ export const ROUTE_AUTH_BASIC = 'BASIC';
 export const ROUTE_AUTHENTICATION = [ROUTE_AUTH_NONE, ROUTE_AUTH_EUCLID, ROUTE_AUTH_BASIC];
 
 export const HTTP_METHODS = ['GET', 'POST', 'PUT', 'PATCH', 'DELETE'];
+
+/**
+ * What a route's allow-list is called when it has no entries.
+ *
+ * Said rather than left blank, because an empty {@link Route.allowedSources} means **every** address
+ * and not none - a blank in a column of them reads as exactly the opposite. euclid-rui says `ANY` in
+ * the same place for the same reason.
+ */
+export const SOURCES_ANY = 'ANY';
 
 /** EAG - euclid's API gateway: the paths it publishes and the ports it serves them on. */
 @Injectable({providedIn: 'root'})
@@ -62,19 +71,22 @@ export class EagService {
      * refuses the other two combinations, so the dialogs offer one or the other rather than a form that can
      * be filled in wrongly.
      */
-    createRoute(routeId: string, path: string, applicationId: string, methods: string[], authentication = ROUTE_AUTH_NONE): Observable<unknown> {
+    createRoute(routeId: string, path: string, applicationId: string, methods: string[],
+                authentication = ROUTE_AUTH_NONE, allowedSources: string[] = []): Observable<unknown> {
         return this.http.call(TARGET, 'create-route', {
             routeId: routeId,
             path: path,
             applicationId: applicationId,
             methods: methods,
             authentication: authentication,
+            allowedSources: allowedSources,
             active: true,
         });
     }
 
     /** Publishes a path that reaches one action of a euclid module rather than an application. */
-    createModuleRoute(routeId: string, path: string, moduleTarget: string, moduleAction: string, methods: string[], authentication = ROUTE_AUTH_NONE): Observable<unknown> {
+    createModuleRoute(routeId: string, path: string, moduleTarget: string, moduleAction: string, methods: string[],
+                      authentication = ROUTE_AUTH_NONE, allowedSources: string[] = []): Observable<unknown> {
         return this.http.call(TARGET, 'create-route', {
             routeId: routeId,
             path: path,
@@ -82,6 +94,7 @@ export class EagService {
             moduleAction: moduleAction,
             methods: methods,
             authentication: authentication,
+            allowedSources: allowedSources,
             active: true,
         });
     }
@@ -94,6 +107,33 @@ export class EagService {
      */
     setRouteActive(routeId: string, active: boolean): Observable<unknown> {
         return this.http.call(TARGET, 'update-route', {routeId: routeId, active: active});
+    }
+
+    /**
+     * Replaces a route's allow-list with these entries.
+     *
+     * Through `update-route` rather than the `add-` and `remove-allowed-source` pair, because what the
+     * dialog shows is the whole list and what somebody edits there is the whole list: sending the
+     * difference would mean working out two sets from one text field and making two calls that can half
+     * succeed. The server checks and canonicalises every entry, and refuses the lot if one of them is
+     * not an address or a network - so a typo never silently drops the entry its author cared about.
+     *
+     * An empty list opens the route to every address again. That is what the server means by it, and it
+     * is why the dialog asks before sending one.
+     */
+    setAllowedSources(routeId: string, allowedSources: string[]): Observable<unknown> {
+        return this.http.call(TARGET, 'update-route', {routeId: routeId, allowedSources: allowedSources});
+    }
+
+    /**
+     * One route's allow-list on its own, with `restricted` beside it.
+     *
+     * `restricted` rather than the length of the list is the thing to read, which is why this action
+     * exists at all when the route already carries the list: an empty list means every address, and a
+     * caller that read it as "nothing may reach this" would have it exactly backwards.
+     */
+    listAllowedSources(routeId: string): Observable<AllowedSources> {
+        return this.http.call<AllowedSources>(TARGET, 'list-allowed-sources', {routeId: routeId});
     }
 
     /** Deletes a route, which stops the gateway serving its path. */

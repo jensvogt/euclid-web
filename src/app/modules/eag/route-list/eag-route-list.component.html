@@ -82,6 +82,23 @@
                         </th>
                         <td *matCellDef="let route" mat-cell>{{ route.authentication }}</td>
                     </ng-container>
+                    <!--
+                      An empty allow-list means every address, so the cell says ANY rather than being
+                      blank: a blank in a column called Sources reads as a route nobody can reach,
+                      which is the opposite of what it means.
+                    -->
+                    <ng-container matColumnDef="sources">
+                        <th *matHeaderCellDef mat-header-cell
+                            matTooltip="The addresses and networks allowed to call the route. ANY is no restriction; a caller outside a list is answered 403.">
+                            Sources
+                        </th>
+                        <td *matCellDef="let route" mat-cell>
+                            <span [class.unfinished]="!route.allowedSources?.length"
+                                  [matTooltipShowDelay]="1000" [matTooltip]="sourcesTooltip(route)">
+                                {{ sources(route) }}
+                            </span>
+                        </td>
+                    </ng-container>
                     <ng-container matColumnDef="active">
                         <th *matHeaderCellDef mat-header-cell mat-sort-header
                             matTooltip="Whether the gateway is serving it">Active
@@ -99,6 +116,11 @@
                                     mat-icon-button
                                     matTooltip="Take it out of service, or put it back. Nothing else about it changes.">
                                 <mat-icon>{{ route.active ? 'toggle_on' : 'toggle_off' }}</mat-icon>
+                            </button>
+                            <button (click)="setAllowedSources(route)" [matTooltipShowDelay]="1000"
+                                    aria-label="Allowed sources" mat-icon-button
+                                    matTooltip="Who may call this route: the addresses and networks the gateway accepts it from">
+                                <mat-icon>vpn_lock</mat-icon>
                             </button>
                             <button (click)="deleteRoute(route)" [matTooltipShowDelay]="1000" aria-label="Delete"
                                     mat-icon-button matTooltip="Delete the route">

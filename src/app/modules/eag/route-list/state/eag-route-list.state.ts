@@ -1,4 +1,5 @@
 import {inject} from '@angular/core';
+
 import type {Route} from 'euclid-ndk';
 
 import {createListEffect, createListFeature} from '../../../../shared/list/list-feature';
