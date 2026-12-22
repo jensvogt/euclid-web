@@ -28,7 +28,7 @@
     "@ngrx/store": "^22.0.1",
     "@ngrx/store-devtools": "^22.0.1",
     "echarts": "^6.1.0",
-    "euclid-ndk": "^0.24.0",
+    "euclid-ndk": "^0.25.0",
     "ngx-echarts": "^22.0.0",
     "rxjs": "~7.8.2",
     "sass": "^1.108.2",

@@ -151,6 +151,19 @@
 }
 
 /*
+ * The row of a listing that is the resource the page is about - the current version of an object among
+ * the ones it replaced. Green rather than the amber `.unfinished` wears: this is the row that is in
+ * order, and the rest are history rather than a caveat.
+ */
+.current {
+  padding: 2px 8px;
+  margin-left: 8px;
+  border-radius: 10px;
+  background: #e8f5e9;
+  font-size: small;
+}
+
+/*
  * Something about this resource worth reading before anything else on the page - a key counting down to
  * deletion. The same yellow the secret list reveals a value in: a caveat, not a failure.
  */

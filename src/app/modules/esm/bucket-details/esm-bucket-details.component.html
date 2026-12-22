@@ -119,6 +119,19 @@
                             </button>
                         </span>
 
+                        <span class="property"
+                              matTooltip="The most versions a key keeps besides its current object. Applied when an upload makes a new version, so lowering it prunes each key the next time that key is written rather than the bucket at once.">
+                            Versions kept
+                        </span>
+                        <span class="value">
+                            <span class="text">{{ versionsKeptText(bucket) }}</span>
+                            <button (click)="setMaxVersions(bucket)" [matTooltipShowDelay]="1000"
+                                    aria-label="Versions kept" mat-icon-button
+                                    matTooltip="Cap how many versions a key keeps">
+                                <mat-icon class="inline-icon">edit</mat-icon>
+                            </button>
+                        </span>
+
                         <span class="property">Objects</span>
                         <span class="value">
                             <span class="text">{{ bucket.objects }}</span>

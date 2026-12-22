@@ -120,6 +120,12 @@
 
                         <span class="property">Modified</span>
                         <span class="value"><span class="text">{{ dateConversion(object.modified) }}</span></span>
+
+                        <span class="property"
+                              matTooltip="When the object was last read, written, copied or moved - what a lifecycle rule decides by. One with nothing recorded against it shows its last modification instead, so this is never older than Modified. A read is written down at most once an hour.">
+                            Last accessed
+                        </span>
+                        <span class="value"><span class="text">{{ dateConversion(lastAccessedOf(object)) }}</span></span>
                     </div>
                 </mat-card-content>
             </mat-card>
@@ -261,6 +267,126 @@
                                 </table>
                             </div>
                         </mat-tab>
+
+                        @if (versions$ | async; as versions) {
+                            <mat-tab label="Versions ({{ versions.total }})">
+                                <div class="tab-body">
+                                    <div class="tab-actions">
+                                        <p class="note">
+                                            @if (versions.versioning) {
+                                                Every version of this key, the current one first and the
+                                                rest newest first: an upload over the key keeps the object
+                                                it replaces, and this is where it goes. One of up to
+                                                {{ byteConversion(maxInlineSize) }} can be saved from here.
+                                            } @else {
+                                                The bucket no longer keeps versions, but these were made
+                                                while it did &mdash; turning versioning off stops new ones
+                                                rather than removing the ones already there. One of up to
+                                                {{ byteConversion(maxInlineSize) }} can be saved from here.
+                                            }
+                                            <!-- Worth saying beside the list rather than left to be worked
+                                                 out: a history shorter than the number of uploads is the
+                                                 limit having pruned the oldest when the newest arrived,
+                                                 not a listing that lost anything. -->
+                                            @if (versions.maxVersions) {
+                                                The bucket keeps {{ versions.maxVersions }} of them per key
+                                                besides the current object, so the oldest go as new ones
+                                                arrive.
+                                            }
+                                        </p>
+                                    </div>
+                                    <!-- The server's own sentence, or the one that says a version is too
+                                         large to come through a browser at all and hands over the command
+                                         that gets it. Left in the tab rather than put in the snackbar,
+                                         which is gone before a command can be read out of it. -->
+                                    @if (versionNote) {
+                                        <p class="note warning">{{ versionNote }}</p>
+                                    }
+                                    <table [dataSource]="versions.versions"
+                                           class="mat-elevation-z8 euclid-table sized-to-content" mat-table>
+                                        <ng-container matColumnDef="versionId">
+                                            <th *matHeaderCellDef mat-header-cell>Version</th>
+                                            <td *matCellDef="let version" mat-cell>
+                                                <span [matTooltipShowDelay]="1000" [matTooltip]="version.versionId"
+                                                >{{ version.versionId || '-' }}</span>
+                                                <!-- Marked rather than left to the ordering: the newest row
+                                                     is the current one only until somebody deletes it, and a
+                                                     key whose current object was deleted by version still
+                                                     lists what it had with nothing current among it. -->
+                                                @if (version.latest) {
+                                                    <span class="current"
+                                                          matTooltip="What a read without a version id answers with">current</span>
+                                                }
+                                            </td>
+                                        </ng-container>
+                                        <ng-container matColumnDef="size">
+                                            <th *matHeaderCellDef mat-header-cell>Size</th>
+                                            <td *matCellDef="let version" [matTooltipShowDelay]="1000"
+                                                [matTooltip]="version.size + ' bytes'"
+                                                mat-cell>{{ byteConversion(version.size) }}
+                                            </td>
+                                        </ng-container>
+                                        <ng-container matColumnDef="md5Sum">
+                                            <th *matHeaderCellDef mat-header-cell
+                                                matTooltip="The checksum euclid stored with this version">MD5
+                                            </th>
+                                            <td *matCellDef="let version" mat-cell>{{ version.md5Sum || '-' }}</td>
+                                        </ng-container>
+                                        <ng-container matColumnDef="contentType">
+                                            <th *matHeaderCellDef mat-header-cell>Content type</th>
+                                            <td *matCellDef="let version" mat-cell>{{ version.contentType || '-' }}</td>
+                                        </ng-container>
+                                        <ng-container matColumnDef="lifecycleState">
+                                            <th *matHeaderCellDef mat-header-cell
+                                                matTooltip="Whether this version's bytes are still on disk or in the archive">
+                                                State
+                                            </th>
+                                            <td *matCellDef="let version" mat-cell>{{ version.lifecycleState || '-' }}</td>
+                                        </ng-container>
+                                        <ng-container matColumnDef="owner">
+                                            <th *matHeaderCellDef mat-header-cell>Owner</th>
+                                            <td *matCellDef="let version" mat-cell>{{ version.owner || '-' }}</td>
+                                        </ng-container>
+                                        <ng-container matColumnDef="modified">
+                                            <th *matHeaderCellDef mat-header-cell
+                                                matTooltip="When this version was written. The server records no other time for one.">
+                                                Modified
+                                            </th>
+                                            <td *matCellDef="let version" mat-cell>{{ dateConversion(version.modified) }}</td>
+                                        </ng-container>
+                                        <ng-container matColumnDef="actions">
+                                            <th *matHeaderCellDef mat-header-cell>Actions</th>
+                                            <td *matCellDef="let version" mat-cell>
+                                                <button (click)="downloadVersion(object, version)"
+                                                        [disabled]="downloadingVersion === version.versionId"
+                                                        [matTooltipShowDelay]="1000" aria-label="Download"
+                                                        mat-icon-button
+                                                        matTooltip="Save this version to a file">
+                                                    <mat-icon>download</mat-icon>
+                                                </button>
+                                                <button (click)="deleteVersion(object, versions, version)"
+                                                        [matTooltipShowDelay]="1000" aria-label="Delete"
+                                                        mat-icon-button
+                                                        [matTooltip]="version.latest
+                                                            ? (versions.total > 1
+                                                                ? 'Delete the current version. The key falls back to the one below it.'
+                                                                : 'Delete the only version, which deletes the object.')
+                                                            : 'Delete this version. The key itself is unchanged.'">
+                                                    <mat-icon>delete</mat-icon>
+                                                </button>
+                                            </td>
+                                        </ng-container>
+                                        <tr *matHeaderRowDef="versionColumns" mat-header-row></tr>
+                                        <tr *matRowDef="let row; columns: versionColumns;" mat-row></tr>
+                                        <tr *matNoDataRow class="mat-row">
+                                            <td [attr.colspan]="versionColumns.length" class="mat-cell">
+                                                This key has no versions left.
+                                            </td>
+                                        </tr>
+                                    </table>
+                                </div>
+                            </mat-tab>
+                        }
 
                     </mat-tab-group>
                 </mat-card-content>
