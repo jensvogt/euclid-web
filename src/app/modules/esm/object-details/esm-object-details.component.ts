@@ -13,14 +13,14 @@ import {MatTooltip} from '@angular/material/tooltip';
 import {HttpResponse} from '@angular/common/http';
 import {Store} from '@ngrx/store';
 import {from, interval, map, mergeMap, Observable, Subscription, tap} from 'rxjs';
-import type {EsmObject, Variant} from 'euclid-ndk';
+import type {EsmObject, ObjectVersion, ObjectVersions, Variant} from 'euclid-ndk';
 
 import {byteConversion} from '../../../shared/byte-utils.component';
 import {dateConversion} from '../../../shared/date-utils.component';
 import {FooterComponent} from '../../../shared/footer/footer.component';
 import {autoReloadPeriod} from '../../../shared/list/euclid-list.component';
 import {EuclidResourceComponent} from '../../../shared/resource/euclid-resource.component';
-import {bucketNameOf, EsmService, MAX_INLINE_SIZE} from '../service/esm.service';
+import {bucketNameOf, EsmService, lastAccessedOf, MAX_INLINE_SIZE} from '../service/esm.service';
 import {esmObjectDetailsActions, esmObjectDetailsSelectors} from './state/esm-object-details.state';
 import {textOf} from '../../../shared/resource-add/resource-add.component';
 import {textFrom} from '../../../shared/text-utils';
@@ -109,9 +109,14 @@ export class EsmObjectDetailsComponent extends EuclidResourceComponent implement
 
     object$!: Observable<EsmObject | null>;
     attributes$!: Observable<ObjectAttributeRow[]>;
+    /** The key's versions, or null when it has none worth a tab - see {@link versionsToShow}. */
+    versions$!: Observable<ObjectVersions | null>;
     error$!: Observable<string | null>;
 
     readonly attributeColumns = ['name', 'value', 'type', 'actions'];
+    readonly versionColumns = [
+        'versionId', 'size', 'md5Sum', 'contentType', 'lifecycleState', 'owner', 'modified', 'actions',
+    ];
 
     /** The object's bytes, and which key they are the bytes of. */
     content: ObjectContent | null = null;
@@ -122,6 +127,12 @@ export class EsmObjectDetailsComponent extends EuclidResourceComponent implement
     /** Whether the formatted form is the one on screen. Off by default: what was stored is what it is. */
     prettyPrinted = false;
 
+    /** Why the last version download did not happen, shown in the Versions tab until the next one works. */
+    versionNote = '';
+
+    /** Which version is being read, so its row's button can say so rather than looking dead. */
+    downloadingVersion = '';
+
     protected readonly maxInlineSize = MAX_INLINE_SIZE;
 
     /** Which object this page is about. Neither is `readonly`: a rename or a move changes both. */
@@ -130,6 +141,7 @@ export class EsmObjectDetailsComponent extends EuclidResourceComponent implement
 
     protected readonly byteConversion = byteConversion;
     protected readonly dateConversion = dateConversion;
+    protected readonly lastAccessedOf = lastAccessedOf;
 
     private readonly store = inject(Store);
     private readonly route = inject(ActivatedRoute);
@@ -148,6 +160,7 @@ export class EsmObjectDetailsComponent extends EuclidResourceComponent implement
         this.key = this.route.snapshot.paramMap.get('key') ?? '';
         this.object$ = this.store.select(esmObjectDetailsSelectors.selectObject);
         this.attributes$ = this.store.select(esmObjectDetailsSelectors.selectAttributes).pipe(map(attributeRows));
+        this.versions$ = this.store.select(esmObjectDetailsSelectors.selectVersions).pipe(map(versionsToShow));
         this.error$ = this.store.select(esmObjectDetailsSelectors.selectError);
         this.load();
         this.updateSubscription = interval(autoReloadPeriod()).subscribe(() => this.load());
@@ -373,19 +386,83 @@ export class EsmObjectDetailsComponent extends EuclidResourceComponent implement
         if (!this.content) {
             return;
         }
-        const url = URL.createObjectURL(this.content.blob);
-        const link = document.createElement('a');
-        link.href = url;
-        // The last segment of the key, so a key with slashes in it does not become a directory the
-        // browser has nowhere to put.
-        link.download = object.key.split('/').pop() || object.key;
-        link.click();
-        URL.revokeObjectURL(url);
+        save(this.content.blob, fileNameOf(object.key));
     }
 
     /** What is in the box: the object as stored, or the same thing laid out. */
     shownText(content: ObjectContent): string {
         return this.prettyPrinted && content.pretty ? content.pretty : content.text;
+    }
+
+    // -- one version ---------------------------------------------------------------------------------
+
+    /**
+     * Saves one version to a file.
+     *
+     * The same single-request read the Content tab does, and refused at the same size for the same
+     * reason: `get-object` answers with the whole object or with 413 and has no notion of a range, so one
+     * above the limit is not read at all. The refusal is written into the tab rather than flashed past in
+     * the snackbar, because what it hands over is a command somebody has to read and copy.
+     *
+     * A non-current version is saved with its version id on the end of the name. Three downloads
+     * otherwise write three files the browser numbers `(1)` and `(2)`, and which of those was Tuesday's
+     * is then not recoverable from anything on disk. The whole id rather than a short form of it: it is
+     * what names the version to the CLI, and a truncated one cannot be pasted back.
+     */
+    downloadVersion(object: EsmObject, version: ObjectVersion): void {
+        if (version.size > MAX_INLINE_SIZE) {
+            this.versionNote = `${byteConversion(version.size)} is too much to pull into the browser`
+                + ` - the limit is ${byteConversion(MAX_INLINE_SIZE)}. Download this version with the CLI`
+                + ` instead: euclid-cli esm download-file --bucket ${bucketNameOf(object.bucketErn)}`
+                + ` --key ${object.key} --version-id ${version.versionId} --file <path>`;
+            return;
+        }
+        this.versionNote = '';
+        this.downloadingVersion = version.versionId;
+        this.esmService.getObjectBytes(object.bucketErn, object.key, MAX_INLINE_SIZE, version.versionId).subscribe({
+            next: (response: HttpResponse<Blob>) => {
+                this.downloadingVersion = '';
+                save(response.body ?? new Blob(), versionFileName(object.key, version));
+            },
+            error: (error: Error) => {
+                this.downloadingVersion = '';
+                this.versionNote = error.message;
+            },
+        });
+    }
+
+    /**
+     * Deletes one version, which is three different things depending on which row it is.
+     *
+     * A non-current version goes and nothing anybody reading the key sees changes. The current one hands
+     * the key to the newest version left, which becomes the current object - so the bytes the Content tab
+     * is showing are no longer the object's, and they are dropped rather than left to the reload, which
+     * would keep them: the key did not change, and that is all the re-read checks.
+     *
+     * The current version of a key that has no other **takes the key with it**, because promoting the
+     * newest version left is not possible when there is none. The dialog says so in those words, and the
+     * page leaves for the bucket's listing afterwards the way {@link deleteObject} does.
+     */
+    deleteVersion(object: EsmObject, versions: ObjectVersions, version: ObjectVersion): void {
+        const last = isLastVersion(versions, version);
+        const promotes = version.latest && !last;
+        this.confirmThen(
+            {
+                title: last ? 'Delete object' : 'Delete version',
+                message: deleteVersionMessage(object, version, last),
+                confirm: 'Delete',
+            },
+            this.esmService.deleteObject(object.ern, version.versionId),
+            last ? 'Object deleted' : 'Version deleted',
+            last
+                ? () => void this.router.navigate(['/esm-bucket-list', 'objects', this.bucketErn])
+                : () => {
+                    if (promotes) {
+                        this.forgetContent();
+                    }
+                    this.load();
+                },
+        );
     }
 
     /** Drops what was read, and the blob URL with it: an image's URL holds the bytes alive until revoked. */
@@ -394,6 +471,18 @@ export class EsmObjectDetailsComponent extends EuclidResourceComponent implement
             URL.revokeObjectURL(this.content.url);
         }
         this.content = null;
+    }
+
+    /**
+     * Drops the bytes *and* the memory of having read them, so the next answer reads them again.
+     *
+     * {@link release} alone is not enough: the re-read is skipped for the key it was last done for, and
+     * promoting a version leaves the key exactly as it was while changing what is stored under it.
+     */
+    private forgetContent(): void {
+        this.release();
+        this.contentNote = '';
+        this.contentKey = '';
     }
 
     /** Moves this page to where the object now is, so the reload that follows asks for the right one. */
@@ -428,6 +517,71 @@ function attributeRows(attributes: Record<string, Variant>): ObjectAttributeRow[
             value: textFrom(variant?.value),
         }))
         .sort((left, right) => left.name.localeCompare(right.name));
+}
+
+/** Whether deleting this version deletes the key - which it does when there is nothing left to promote. */
+function isLastVersion(versions: ObjectVersions, version: ObjectVersion): boolean {
+    return version.latest && versions.total <= 1;
+}
+
+/** What the confirmation says, which is a different sentence for each of the three things this does. */
+function deleteVersionMessage(object: EsmObject, version: ObjectVersion, last: boolean): string {
+    if (last) {
+        return `${version.versionId} is the only version of ${object.key}, so deleting it deletes the object`
+            + ' and leaves this page. This cannot be undone.';
+    }
+    if (version.latest) {
+        return `Delete the current version of ${object.key}? The key falls back to the version below it,`
+            + ' which becomes the current object. This cannot be undone.';
+    }
+    return `Delete version ${version.versionId} of ${object.key}? It is not the current one, so the key`
+        + ' itself reads as it does now. This cannot be undone.';
+}
+
+/**
+ * The name a download is saved under: the last segment of the key, since a key with slashes in it is not
+ * a directory the browser has anywhere to put.
+ */
+function fileNameOf(key: string): string {
+    return key.split('/').pop() || key;
+}
+
+/** The same, with the version id on it for a version that is not the current one - see {@link EsmObjectDetailsComponent.downloadVersion}. */
+function versionFileName(key: string, version: ObjectVersion): string {
+    const name = fileNameOf(key);
+    return version.latest ? name : `${name}.${version.versionId}`;
+}
+
+/** Hands a blob to the browser as a download. The URL is revoked straight away: the click has taken it. */
+function save(blob: Blob, name: string): void {
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = name;
+    link.click();
+    URL.revokeObjectURL(url);
+}
+
+/**
+ * The key's versions when they are worth showing, and null when they are not.
+ *
+ * Shown for a bucket that keeps versions, which is the question asked, and also for a key that still has
+ * several when the bucket no longer does: turning versioning off keeps the versions already made, so
+ * going by the bucket's flag alone would hide the only way back to a file somebody overwrote the moment
+ * somebody turned the setting off.
+ *
+ * Null for the ordinary case of a bucket that never kept any, where the listing answers with the current
+ * object alone - a tab holding one row that repeats the properties above it is noise.
+ *
+ * The versions are passed through as they came: the server answers with the current one first and the
+ * rest newest first, and that order is the history. Sorting them by size or checksum here would throw
+ * away the one thing the list is for, which is what came before what.
+ */
+function versionsToShow(versions: ObjectVersions | null): ObjectVersions | null {
+    if (!versions || (!versions.versioning && versions.total <= 1)) {
+        return null;
+    }
+    return versions;
 }
 
 /**

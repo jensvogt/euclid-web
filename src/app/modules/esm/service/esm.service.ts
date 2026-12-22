@@ -17,6 +17,7 @@ import type {
     BucketVersioningResult,
     CreateUploadResult,
     EsmObject,
+    ObjectVersions,
     PurgeBucketResult,
     RenameBucketResult,
     StoredObject,
@@ -35,8 +36,23 @@ import {
     PageQuery,
     pagePayload,
 } from '../../../services/euclid-http.service';
+import {textFrom} from '../../../shared/text-utils';
 
 export const TARGET = 'esm';
+
+/**
+ * Either half of a bucket's versioning, for {@link EsmService.setBucketVersioning}.
+ *
+ * Both optional, and that is the point: what is not named is left as it is. The SDK's own
+ * `BucketVersioningOptions` says the same thing, and is not imported because this is the shape of a
+ * request rather than of an answer.
+ */
+export interface VersioningOptions {
+    /** Whether an upload over an existing key keeps the object it replaces. */
+    enabled?: boolean;
+    /** The most non-current versions a key keeps; **0 keeps every one of them**. Negative is refused. */
+    maxVersions?: number;
+}
 
 /**
  * One lifecycle rule of a bucket: which keys it covers, and how long they may go unused.
@@ -290,19 +306,31 @@ export class EsmService {
     }
 
     /**
-     * Keeps the object an upload replaces, instead of overwriting it.
+     * Keeps the object an upload replaces, instead of overwriting it, and caps how many are kept.
      *
-     * With it on, an upload over an existing key becomes the current object and the one it replaces is
-     * kept as a non-current version - its file stays on disk and its row moves to the version
+     * With versioning on, an upload over an existing key becomes the current object and the one it
+     * replaces is kept as a non-current version - its file stays on disk and its row moves to the version
      * collection. Off, which is how every bucket starts, an upload replaces the object and its file.
      *
      * Turning it off keeps the versions already made; it only stops new ones being kept. Nothing here
      * deletes a version: `delete-object` with a `versionId` is the only thing that does.
+     *
+     * **Each setting is left alone unless it is named**, which the server insists on rather than
+     * assuming: turning versioning on or off and capping how many versions are kept cost very different
+     * amounts of disk, so a request that sets only the limit leaves versioning as it stands and the other
+     * way round. Naming neither is refused here rather than at the server, since a request that cannot
+     * change anything is not worth sending.
      */
-    setBucketVersioning(bucketErn: string, enabled: boolean): Observable<BucketVersioningResult> {
+    setBucketVersioning(bucketErn: string, settings: VersioningOptions): Observable<BucketVersioningResult> {
+        if (settings.enabled === undefined && settings.maxVersions === undefined) {
+            return throwError(() => new Error('Say whether versions are kept, how many of them, or both.'));
+        }
         return this.http.call<BucketVersioningResult>(TARGET, 'set-bucket-versioning', {
             ern: bucketErn,
-            enabled: enabled,
+            // Each one sent only when it was named - `false` and `0` are both values here rather than
+            // omissions, so they cannot be filtered out by being falsy.
+            ...(settings.enabled === undefined ? {} : {enabled: settings.enabled}),
+            ...(settings.maxVersions === undefined ? {} : {maxVersions: settings.maxVersions}),
         });
     }
 
@@ -395,12 +423,24 @@ export class EsmService {
      *
      * The response rather than the blob: the content type the object was stored under is what decides
      * how it can be shown.
+     *
+     * `versionId` reads a non-current version instead of the object as it is now - see
+     * {@link listObjectVersions}. Left out of the headers when empty rather than sent blank: the server
+     * reads an absent header and an empty one the same way, and a request that names no version is a
+     * request for the current object. Reading a version does not count as access to the key, so an old
+     * version somebody pulled out does not move the object's `lastAccessed`.
      */
-    getObjectBytes(bucketErn: string, key: string, maxInlineSize = MAX_INLINE_SIZE): Observable<HttpResponse<Blob>> {
+    getObjectBytes(
+        bucketErn: string,
+        key: string,
+        maxInlineSize = MAX_INLINE_SIZE,
+        versionId = '',
+    ): Observable<HttpResponse<Blob>> {
         return this.http.getBytes(TARGET, 'get-object', {
             'x-euclid-bucket-ern': bucketErn,
             'x-euclid-key': key,
             'x-euclid-part-size': String(maxInlineSize + 1),
+            ...(versionId ? {'x-euclid-version-id': versionId} : {}),
         });
     }
 
@@ -599,8 +639,23 @@ export class EsmService {
             .pipe(retryTransient());
     }
 
-    deleteObject(ern: string): Observable<unknown> {
-        return this.http.call(TARGET, 'delete-object', {ern: ern});
+    /**
+     * Deletes an object, or one version of it.
+     *
+     * Without a version the key goes, versions and all - nothing could reach a version of a key that has
+     * no object. With one, three things can happen, and which one it is is the server's decision rather
+     * than the caller's:
+     *
+     * - a non-current version is its row and its file and nothing else, so the key reads as it did;
+     * - the current version hands the key to the newest version left, which becomes the current object -
+     *   row, file and lifecycle state - so the key goes on answering with what was stored before it;
+     * - the current version of a key that has no other **deletes the key**, because promoting the newest
+     *   version left is not possible when there is none. That is the one case where naming a version
+     *   removes the object, and it is why {@link import("../object-details/esm-object-details.component.js").EsmObjectDetailsComponent}
+     *   asks differently for it and leaves the page afterwards.
+     */
+    deleteObject(ern: string, versionId = ''): Observable<unknown> {
+        return this.http.call(TARGET, 'delete-object', {ern: ern, versionId: versionId});
     }
 
     /** Renames an object within its bucket - a move that cannot leave it, which is the whole difference. */
@@ -664,6 +719,28 @@ export class EsmService {
         return this.http.call(TARGET, 'delete-object-attribute', {ern: ern, name: name});
     }
 
+    // -- object versions -----------------------------------------------------------------------
+
+    /**
+     * Every version of one key, with the current object among them.
+     *
+     * `latest` marks the current one - the only version a read without a version id returns. The rest are
+     * what uploads replaced, newest first, and they are left in that order rather than sorted here: the
+     * order *is* the history, and a table that re-sorted them by size or by checksum would throw away the
+     * one thing the listing is for.
+     *
+     * Asked by bucket and key, as everything else about an object on this page is, and it answers for a
+     * key in a bucket that never kept versions too - one version, marked latest. What says whether the
+     * bucket keeps them is `versioning`, which is the bucket's setting *as it stands now*: turning it off
+     * keeps the versions already made, so a key can hold several while no new ones are being kept.
+     *
+     * A version carries no `created`: the server describes one with its `modified` time and nothing else,
+     * so the SDK's `created` field is always empty here. The time a version was written is its `modified`.
+     */
+    listObjectVersions(bucketErn: string, key: string): Observable<ObjectVersions> {
+        return this.http.call<ObjectVersions>(TARGET, 'list-object-versions', {bucketErn: bucketErn, key: key});
+    }
+
     /** copy-object and move-object take the same request and differ only in whether the source survives. */
     private transferObject(
         action: string,
@@ -679,6 +756,23 @@ export class EsmService {
             targetKey: targetKey,
         });
     }
+}
+
+/**
+ * When the object was last used, which the SDK's {@link EsmObject} does not declare.
+ *
+ * `list-objects` carries `lastAccessed` on every object - the lifecycle sweep decides what to archive by
+ * it, so the server has to keep it - while euclid-ndk 0.24.0 leaves the field out of the type. The views
+ * read the server's answer as it comes rather than through the SDK's converters, so the value is there at
+ * runtime and only the type is behind; this reads it in the one place that shows it, and can go when the
+ * SDK declares the field.
+ *
+ * What comes back is the object's *last use* rather than its last read: `EsmMapper::toDto` fills it with
+ * `LastUsed()`, which is the last access or the last modification for an object with no access recorded
+ * against it. So it is never blank, and never older than `modified`.
+ */
+export function lastAccessedOf(object: EsmObject): string {
+    return textFrom((object as unknown as Record<string, unknown>)['lastAccessed']);
 }
 
 /**

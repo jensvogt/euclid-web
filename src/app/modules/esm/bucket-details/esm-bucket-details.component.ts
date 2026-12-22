@@ -225,9 +225,53 @@ export class EsmBucketDetailsComponent extends EuclidResourceComponent implement
                         + ' holds is then ignored: nothing is written and no event is published.',
                 confirm: bucket.versioning ? 'Stop' : 'Keep',
             },
-            this.esmService.setBucketVersioning(bucket.ern, !bucket.versioning),
+            this.esmService.setBucketVersioning(bucket.ern, {enabled: !bucket.versioning}),
             bucket.versioning ? 'Versions are no longer kept' : 'Versions are kept',
         );
+    }
+
+    /**
+     * Caps how many versions a key keeps.
+     *
+     * Set on its own rather than alongside the switch above, because the server treats the two as
+     * separate changes and so should the page: somebody lowering a limit has not asked to turn
+     * versioning off, and somebody turning versioning on has not asked for a limit.
+     *
+     * No confirmation, unlike the switch: nothing is deleted by setting this. The oldest beyond the limit
+     * go when an upload next makes a version *of that key*, so a bucket nobody writes to keeps what it
+     * already has, and a key that is written to prunes itself at that moment.
+     */
+    setMaxVersions(bucket: Bucket): void {
+        this.addThen(
+            'Versions kept per key in ' + bucket.name,
+            [{
+                name: 'maxVersions',
+                label: 'Versions kept',
+                type: 'number',
+                required: true,
+                value: bucket.maxVersions,
+                hint: '0 keeps every version. Any other number is how many a key keeps besides its current'
+                    + ' object, so 3 keeps the object and the three before it. Applied when an upload makes'
+                    + ' a new version, not to the bucket as it stands.',
+            }],
+            values => this.esmService.setBucketVersioning(bucket.ern, {
+                maxVersions: Number(values['maxVersions']),
+            }),
+            'Version limit set',
+            'Set',
+        );
+    }
+
+    /**
+     * How many versions a key keeps, as the property reads it.
+     *
+     * "every version" rather than "0", which is the number the server stores and reads as the opposite of
+     * what it is: zero is no limit, not "keep none". Said for a bucket with versioning off too, where
+     * nothing is being kept at all - the limit is still what will apply the moment it goes on, and the row
+     * above already says which way that switch is set.
+     */
+    versionsKeptText(bucket: Bucket): string {
+        return bucket.maxVersions === 0 ? 'every version' : `${bucket.maxVersions} besides the current one`;
     }
 
     purgeBucket(bucket: Bucket): void {
