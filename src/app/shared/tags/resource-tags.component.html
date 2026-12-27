@@ -30,7 +30,11 @@
 }
 
 <ng-template #tagTable>
-    <table [dataSource]="rows" class="mat-elevation-z8 euclid-table" mat-table>
+    <!--
+      `fill-value` rather than plain `sized-to-content`: the slack goes to the column after the first,
+      because a tag's key is the short half of it and its value is the half that can be anything.
+    -->
+    <table [dataSource]="rows" class="mat-elevation-z8 euclid-table sized-to-content fill-value" mat-table>
         <ng-container matColumnDef="key">
             <th *matHeaderCellDef mat-header-cell>Key</th>
             <td *matCellDef="let tag" mat-cell>{{ tag.key }}</td>

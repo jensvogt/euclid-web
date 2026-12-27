@@ -140,6 +140,29 @@
 }
 
 /*
+ * The `value` column takes the slack instead of the first one, for a table whose first column is the
+ * short half - a tag's key against its value, where what can be any length is the part being described
+ * rather than the name of it.
+ *
+ * A modifier on `sized-to-content` rather than a second way of writing it: everything that rule does is
+ * wanted here, and only which column gives way is not. The first column hands the slack back by claiming
+ * its content's width again, or the two would split it between them.
+ */
+.euclid-table.sized-to-content.fill-value th:first-child,
+.euclid-table.sized-to-content.fill-value td:first-child {
+  width: 1px;
+  max-width: none;
+}
+
+.euclid-table.sized-to-content.fill-value th.mat-column-value,
+.euclid-table.sized-to-content.fill-value td.mat-column-value {
+  width: 100%;
+  max-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/*
  * A value the server has not arrived at yet - an application asked to run that is not running, an object
  * still being assembled. The same badge `list.component.scss` gives such a value in a listing.
  */

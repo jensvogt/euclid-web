@@ -9,12 +9,64 @@ export const TARGET = 'ens';
 
 export const DEFAULT_MAX_MESSAGE_LENGTH = 1024 * 1024;
 
-/** What a subscription delivers to, and what {@link EnsService.subscribe} names the two kinds by. */
+/**
+ * What a subscription delivers to, and what {@link EnsService.subscribe} names the two kinds by.
+ *
+ * `SQS` and `EMAIL` are the two ENS takes, and `targetErn` means a different thing in each: an EQS queue's
+ * ERN for one, a plain email address for the other - what an EMAIL subscription delivers to is not a
+ * euclid resource at all.
+ *
+ * `SNS` is deliberately not here, although euclid-ndk exports a `TOPIC` constant for it and the shared
+ * {@link Subscription} shape mentions it: a topic subscribing to a topic is an **ESM** bucket
+ * subscription's target type, and `ens subscribe` refuses it with "Unsupported subscription type (SQS or
+ * EMAIL)". It was offered by this page until now, and never worked.
+ */
 export const QUEUE = 'SQS';
-export const TOPIC = 'SNS';
+export const EMAIL = 'EMAIL';
 
 /** What {@link Topic.status} reads while a topic is holding rather than fanning out. */
 export const STOPPED = 'STOPPED';
+
+/**
+ * What a topic's EMAIL subscriptions have not sent yet: one message on its way to one address.
+ *
+ * Declared here rather than imported, because euclid-ndk carries nothing for emails at all - no DTO and no
+ * `listEmails`. The shape is `handleListEmails`'s own, and two of its fields are conditional: a pending
+ * email has a `nextAttemptAt` and a failed one usually an `expireAt`, so both are read as possibly absent
+ * rather than trusted to be there.
+ *
+ * `body` is deliberately not among them: the server leaves it out, since an email's body is the topic
+ * message it was made from and the message list already shows those.
+ */
+export interface TopicEmail {
+    emailId: string;
+    messageId: string;
+    subscriptionErn: string;
+    recipient: string;
+    subject: string;
+    status: string;
+    /** Attempts started so far, the one in progress included. */
+    attempts: number;
+    lastError: string;
+    /** When a pending email may be sent, or when a sending one's claim runs out. Absent on a failed one. */
+    nextAttemptAt?: string;
+    /** When a failed email is removed. Absent while it is still being tried. */
+    expireAt?: string;
+    created: string;
+}
+
+/**
+ * The three things an email in the outbox can be.
+ *
+ * A sent one is none of them: it is deleted, which is what makes an empty outbox the healthy answer
+ * rather than an empty table a page should apologise for.
+ */
+export const EMAIL_PENDING = 'PENDING';
+export const EMAIL_SENDING = 'SENDING';
+export const EMAIL_FAILED = 'FAILED';
+
+/** How many of a topic's emails a page asks for. The server's own default, and its ceiling is 1000. */
+export const DEFAULT_EMAIL_LIMIT = 100;
 
 /** What the installation's own retention setting means when a topic asks for no particular one. */
 export const INSTALLATION_RETENTION = 0;
@@ -175,16 +227,48 @@ export class EnsService {
     }
 
     /**
-     * Delivers what arrives at this topic onward to a queue or another topic, from now on.
+     * Delivers what arrives at this topic onward to a queue or an email address, from now on.
      *
-     * Not idempotent: a second subscription to the same target means that target receives every message
-     * twice, so what is already there is worth looking at first - which is what the details page shows.
+     * `targetErn` is what the wire calls the target whichever kind it is: an EQS queue's ERN for
+     * {@link QUEUE}, and an email address for {@link EMAIL}, which is not an ERN and is not resolved as
+     * one. An address is checked when the subscription is made rather than at every send, so one the
+     * installation would never deliver to - a domain outside `euclid.modules.ens.smtp.allowed-domains`, or
+     * any address at all while `euclid.modules.ens.smtp.enabled` is off - is refused here and now, with
+     * the server's own sentence saying which of the two it was.
+     *
+     * An EMAIL subscription sends every message published to the topic as a plain-text email, with the
+     * message's `subject` attribute as the subject or the topic's name when it has none. What could not
+     * be sent waits in the topic's outbox - `euclid-cli ens list-emails`.
+     *
+     * Subscribing the same target twice is not two subscriptions: the server derives a subscription's ERN
+     * from the source, type and target and upserts it, so a repeat of the same triple leaves one row and
+     * one delivery. What does arrive twice is the same queue subscribed to two *topics*, which no table
+     * on one topic's page can show - that is a property of the queue, not of this topic.
      */
     subscribe(topicErn: string, targetErn: string, targetType = QUEUE): Observable<unknown> {
         return this.http.call(TARGET, 'subscribe', {
             sourceErn: topicErn,
             type: targetType,
             targetErn: targetErn,
+        });
+    }
+
+    /**
+     * What a topic's EMAIL subscriptions still have to send, or gave up on.
+     *
+     * Newest first, and an empty answer is the healthy one: a sent email is deleted, so what is here is
+     * either waiting, in the middle of being sent, or finished with. A topic whose subscriptions are all
+     * queues never has any.
+     *
+     * The whole outbox by default. `status` narrows it to one of {@link EMAIL_PENDING},
+     * {@link EMAIL_SENDING} or {@link EMAIL_FAILED} - the server refuses anything else, and upper-cases
+     * what it is given before checking.
+     */
+    listEmails(topicErn: string, status = '', limit = DEFAULT_EMAIL_LIMIT): Observable<TopicEmail[]> {
+        return this.http.all<TopicEmail>(TARGET, 'list-emails', 'emails', {
+            topicErn: topicErn,
+            status: status,
+            limit: limit,
         });
     }
 
