@@ -143,56 +143,174 @@
             </mat-card>
 
             <mat-card appearance="outlined" class="section">
-                <mat-card-header>
-                    <span class="section-title">Subscriptions ({{ (subscriptions$ | async)?.length ?? 0 }})</span>
-                    <button (click)="subscribe(topic)" [matTooltipShowDelay]="1000" aria-label="Subscribe"
-                            mat-icon-button matTooltip="Deliver this topic onward to a queue or another topic">
-                        <mat-icon>add</mat-icon>
-                    </button>
-                </mat-card-header>
                 <mat-card-content>
-                    <table [dataSource]="(subscriptions$ | async) ?? []" class="mat-elevation-z8 euclid-table" mat-table>
-                        <ng-container matColumnDef="target">
-                            <th *matHeaderCellDef mat-header-cell>Target</th>
-                            <td *matCellDef="let subscription" mat-cell>
-                                <span [matTooltipShowDelay]="1000" [matTooltip]="subscription.targetErn"
-                                      class="text">{{ subscription.targetErn }}</span>
-                            </td>
-                        </ng-container>
-                        <ng-container matColumnDef="type">
-                            <th *matHeaderCellDef mat-header-cell matTooltip="What the target is">Kind</th>
-                            <td *matCellDef="let subscription" mat-cell>{{ targetKind(subscription) }}</td>
-                        </ng-container>
-                        <ng-container matColumnDef="created">
-                            <th *matHeaderCellDef mat-header-cell>Created</th>
-                            <td *matCellDef="let subscription" mat-cell>{{ dateConversion(subscription.created) }}</td>
-                        </ng-container>
-                        <ng-container matColumnDef="actions">
-                            <th *matHeaderCellDef mat-header-cell>Actions</th>
-                            <td *matCellDef="let subscription" mat-cell>
-                                <button [cdkCopyToClipboard]="subscription.targetErn" [matTooltipShowDelay]="1000"
-                                        aria-label="Copy target" mat-icon-button matTooltip="Copy the target ERN">
-                                    <mat-icon>content_copy</mat-icon>
-                                </button>
-                                <button (click)="unsubscribe(topic, subscription)" [matTooltipShowDelay]="1000"
-                                        aria-label="Unsubscribe" mat-icon-button matTooltip="Stop delivering to this target">
-                                    <mat-icon>link_off</mat-icon>
-                                </button>
-                            </td>
-                        </ng-container>
-                        <tr *matHeaderRowDef="subscriptionColumns" mat-header-row></tr>
-                        <tr *matRowDef="let row; columns: subscriptionColumns;" mat-row></tr>
-                        <tr *matNoDataRow class="mat-row">
-                            <td [attr.colspan]="subscriptionColumns.length" class="mat-cell">
-                                Nothing subscribes to this topic, so what is published to it goes nowhere.
-                            </td>
-                        </tr>
-                    </table>
+                    <mat-tab-group>
+
+                        <mat-tab label="Subscriptions ({{ (subscriptions$ | async)?.length ?? 0 }})">
+                            <div class="tab-body">
+                                <div class="tab-actions">
+                                    <p class="note">
+                                        Where what is published here is delivered onward. A topic with none
+                                        keeps its messages and sends them nowhere.
+                                    </p>
+                                    <button (click)="subscribe(topic)" [matTooltipShowDelay]="1000"
+                                            aria-label="Subscribe" mat-icon-button
+                                            matTooltip="Deliver this topic onward to a queue, or out as an email">
+                                        <mat-icon>add</mat-icon>
+                                    </button>
+                                </div>
+                                <table [dataSource]="(subscriptions$ | async) ?? []"
+                                       class="mat-elevation-z8 euclid-table sized-to-content" mat-table>
+                                    <ng-container matColumnDef="target">
+                                        <th *matHeaderCellDef mat-header-cell
+                                            matTooltip="A queue's ERN, or the address an email subscription mails">
+                                            Target
+                                        </th>
+                                        <td *matCellDef="let subscription" mat-cell>
+                                            <span [matTooltipShowDelay]="1000" [matTooltip]="subscription.targetErn"
+                                                  class="text">{{ subscription.targetErn }}</span>
+                                        </td>
+                                    </ng-container>
+                                    <ng-container matColumnDef="type">
+                                        <th *matHeaderCellDef mat-header-cell matTooltip="What the target is">Kind</th>
+                                        <td *matCellDef="let subscription" mat-cell>{{ targetKind(subscription) }}</td>
+                                    </ng-container>
+                                    <ng-container matColumnDef="created">
+                                        <th *matHeaderCellDef mat-header-cell>Created</th>
+                                        <td *matCellDef="let subscription" mat-cell>
+                                            {{ dateConversion(subscription.created) }}
+                                        </td>
+                                    </ng-container>
+                                    <ng-container matColumnDef="actions">
+                                        <th *matHeaderCellDef mat-header-cell>Actions</th>
+                                        <td *matCellDef="let subscription" mat-cell>
+                                            <button [cdkCopyToClipboard]="subscription.targetErn"
+                                                    [matTooltipShowDelay]="1000" aria-label="Copy target"
+                                                    mat-icon-button matTooltip="Copy the target">
+                                                <mat-icon>content_copy</mat-icon>
+                                            </button>
+                                            <button (click)="unsubscribe(topic, subscription)"
+                                                    [matTooltipShowDelay]="1000" aria-label="Unsubscribe"
+                                                    mat-icon-button matTooltip="Stop delivering to this target">
+                                                <mat-icon>link_off</mat-icon>
+                                            </button>
+                                        </td>
+                                    </ng-container>
+                                    <tr *matHeaderRowDef="subscriptionColumns" mat-header-row></tr>
+                                    <tr *matRowDef="let row; columns: subscriptionColumns;" mat-row></tr>
+                                    <tr *matNoDataRow class="mat-row">
+                                        <td [attr.colspan]="subscriptionColumns.length" class="mat-cell">
+                                            Nothing subscribes to this topic, so what is published to it goes
+                                            nowhere.
+                                        </td>
+                                    </tr>
+                                </table>
+                            </div>
+                        </mat-tab>
+
+                        <!-- Only for a topic that mails, or one whose outbox still holds something after it
+                             stopped - see outboxToShow(). -->
+                        @if (emails$ | async; as emails) {
+                            <mat-tab label="Emails ({{ emails.length }})">
+                                <div class="tab-body">
+                                    <div class="tab-actions">
+                                        <p class="note">
+                                            What this topic's email subscriptions have not sent, newest first,
+                                            up to {{ emailLimit }}. A sent email is deleted, so an empty table
+                                            is the healthy answer. PENDING waits for its next attempt after
+                                            the mail server refused it for now or could not be reached;
+                                            SENDING is being sent by whichever instance claimed it; FAILED was
+                                            refused for good or ran out of attempts, and is kept with the
+                                            reason until it expires.
+                                        </p>
+                                    </div>
+                                    <table [dataSource]="emails" class="mat-elevation-z8 euclid-table sized-to-content"
+                                           mat-table>
+                                        <ng-container matColumnDef="recipient">
+                                            <th *matHeaderCellDef mat-header-cell>Recipient</th>
+                                            <td *matCellDef="let email" mat-cell>
+                                                <span [matTooltipShowDelay]="1000" [matTooltip]="email.recipient"
+                                                      class="text">{{ email.recipient }}</span>
+                                            </td>
+                                        </ng-container>
+                                        <ng-container matColumnDef="subject">
+                                            <th *matHeaderCellDef mat-header-cell
+                                                matTooltip="The message's subject attribute, or this topic's name when it had none">
+                                                Subject
+                                            </th>
+                                            <td *matCellDef="let email" mat-cell>{{ email.subject || '-' }}</td>
+                                        </ng-container>
+                                        <ng-container matColumnDef="status">
+                                            <th *matHeaderCellDef mat-header-cell>Status</th>
+                                            <td *matCellDef="let email" mat-cell>
+                                                <!-- The reason is on the status rather than in a column of its
+                                                     own: it is a sentence from a mail server, which no cell in
+                                                     a row of seven has room for. -->
+                                                @if (emailFailed(email)) {
+                                                    <span [matTooltip]="email.lastError || 'No reason was recorded.'"
+                                                          [matTooltipShowDelay]="1000"
+                                                          class="unfinished">{{ email.status }}</span>
+                                                } @else {
+                                                    <span [matTooltip]="email.lastError || 'Nothing has gone wrong yet.'"
+                                                          [matTooltipShowDelay]="1000">{{ email.status || '-' }}</span>
+                                                }
+                                            </td>
+                                        </ng-container>
+                                        <ng-container matColumnDef="attempts">
+                                            <th *matHeaderCellDef mat-header-cell
+                                                matTooltip="Attempts started so far, the one in progress included">
+                                                Tries
+                                            </th>
+                                            <td *matCellDef="let email" mat-cell>{{ email.attempts }}</td>
+                                        </ng-container>
+                                        <ng-container matColumnDef="next">
+                                            <th *matHeaderCellDef mat-header-cell
+                                                matTooltip="When it may be sent again, or when the instance sending it gives up its claim">
+                                                Next attempt
+                                            </th>
+                                            <td *matCellDef="let email" mat-cell>{{ emailWaitFor(email) }}</td>
+                                        </ng-container>
+                                        <ng-container matColumnDef="created">
+                                            <th *matHeaderCellDef mat-header-cell>Created</th>
+                                            <td *matCellDef="let email" mat-cell>{{ dateConversion(email.created) }}</td>
+                                        </ng-container>
+                                        <ng-container matColumnDef="actions">
+                                            <th *matHeaderCellDef mat-header-cell>Actions</th>
+                                            <td *matCellDef="let email" mat-cell>
+                                                <button [matTooltipShowDelay]="1000"
+                                                        [routerLink]="['/ens-topic-list', 'messages', ern, email.messageId]"
+                                                        aria-label="Message" mat-icon-button
+                                                        matTooltip="Show the message this email carries">
+                                                    <mat-icon>open_in_new</mat-icon>
+                                                </button>
+                                                <button [cdkCopyToClipboard]="email.emailId" [matTooltipShowDelay]="1000"
+                                                        aria-label="Copy id" mat-icon-button
+                                                        matTooltip="Copy the email's id, which is also its Message-ID">
+                                                    <mat-icon>content_copy</mat-icon>
+                                                </button>
+                                            </td>
+                                        </ng-container>
+                                        <tr *matHeaderRowDef="emailColumns" mat-header-row></tr>
+                                        <tr *matRowDef="let row; columns: emailColumns;" mat-row></tr>
+                                        <tr *matNoDataRow class="mat-row">
+                                            <td [attr.colspan]="emailColumns.length" class="mat-cell">
+                                                Nothing waiting, so every email this topic made has gone out.
+                                            </td>
+                                        </tr>
+                                    </table>
+                                </div>
+                            </mat-tab>
+                        }
+
+                        <mat-tab label="Tags ({{ tagCount(topic) }})">
+                            <resource-tags (add)="addTag(topic)" (edit)="editTag(topic, $event)"
+                                           (remove)="deleteTag(topic, $event)" [inTab]="true"
+                                           [resource]="topic.name" [tags]="topic.tags"/>
+                        </mat-tab>
+
+                    </mat-tab-group>
                 </mat-card-content>
             </mat-card>
-
-            <resource-tags (add)="addTag(topic)" (edit)="editTag(topic, $event)" (remove)="deleteTag(topic, $event)"
-                           [resource]="topic.name" [tags]="topic.tags"/>
         } @else {
             <p class="nothing">{{ (error$ | async) ?? 'Reading the topic...' }}</p>
         }
