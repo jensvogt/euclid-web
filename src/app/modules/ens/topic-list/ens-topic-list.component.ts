@@ -6,7 +6,15 @@ import {dateConversion} from '../../../shared/date-utils.component';
 import {EuclidListComponent} from '../../../shared/list/euclid-list.component';
 import {EUCLID_LIST_IMPORTS} from '../../../shared/list/list-imports';
 import {ListFeature} from '../../../shared/list/list-feature';
-import {EnsService, INSTALLATION_RETENTION, RETENTION_FOREVER, retentionLabel, STOPPED} from '../service/ens.service';
+import {
+    DEFAULT_MAX_MESSAGE_LENGTH,
+    EnsService,
+    INSTALLATION_RETENTION,
+    RETENTION_FOREVER,
+    retentionLabel,
+    STOPPED,
+} from '../service/ens.service';
+import {askToPublish} from '../publish/publish-message';
 import {ensTopicListFeature} from './state/ens-topic-list.state';
 import {textOf} from '../../../shared/resource-add/resource-add.component';
 
@@ -50,11 +58,14 @@ export class EnsTopicListComponent extends EuclidListComponent<Topic> {
     }
 
     publishMessage(topic: Topic): void {
-        this.addThen(
-            'Publish to ' + topic.name,
-            [{name: 'body', label: 'Body', required: true}],
-            values => this.ensService.publishMessage(topic.ern, textOf(values['body'])),
-            'Message published',
+        askToPublish(
+            this.dialog,
+            topic.name,
+            topic.maxMessageLength || DEFAULT_MAX_MESSAGE_LENGTH,
+            request => this.run(
+                this.ensService.publishMessage(topic.ern, request.body, request.attributes),
+                'Message published',
+            ),
         );
     }
 

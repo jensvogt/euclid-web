@@ -6,7 +6,14 @@ import {dateConversion} from '../../../shared/date-utils.component';
 import {EuclidListComponent} from '../../../shared/list/euclid-list.component';
 import {EUCLID_LIST_IMPORTS} from '../../../shared/list/list-imports';
 import {ListFeature} from '../../../shared/list/list-feature';
-import {DEFAULT_MAX_RETRIES, DEFAULT_VISIBILITY, EqsService, STOPPED} from '../service/eqs.service';
+import {
+    DEFAULT_MAX_MESSAGE_LENGTH,
+    DEFAULT_MAX_RETRIES,
+    DEFAULT_VISIBILITY,
+    EqsService,
+    STOPPED,
+} from '../service/eqs.service';
+import {askToSend} from '../send/send-message';
 import {eqsQueueListFeature} from './state/eqs-queue-list.state';
 import {textOf} from '../../../shared/resource-add/resource-add.component';
 
@@ -57,11 +64,14 @@ export class EqsQueueListComponent extends EuclidListComponent<Queue> {
     }
 
     sendMessage(queue: Queue): void {
-        this.addThen(
-            'Send a message to ' + queue.name,
-            [{name: 'body', label: 'Body', required: true}],
-            values => this.eqsService.sendMessage(queue.ern, textOf(values['body'])),
-            'Message sent',
+        askToSend(
+            this.dialog,
+            queue.name,
+            queue.maxMessageLength || DEFAULT_MAX_MESSAGE_LENGTH,
+            request => this.run(
+                this.eqsService.sendMessage(queue.ern, request.body, request.attributes),
+                'Message sent',
+            ),
         );
     }
 

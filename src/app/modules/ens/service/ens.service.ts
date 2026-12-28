@@ -1,6 +1,6 @@
 import {Injectable} from '@angular/core';
 import {map, Observable} from 'rxjs';
-import type {Subscription, Topic, TopicMessage} from 'euclid-ndk';
+import type {EmailDelivery, Subscription, Topic, TopicMessage, Variant} from 'euclid-ndk';
 
 import {EuclidHttpService, ListQuery, listPayload, PageQuery, pagePayload, Page} from '../../../services/euclid-http.service';
 import {EuclidSessionService} from '../../../services/euclid-session.service';
@@ -10,50 +10,37 @@ export const TARGET = 'ens';
 export const DEFAULT_MAX_MESSAGE_LENGTH = 1024 * 1024;
 
 /**
- * What a subscription delivers to, and what {@link EnsService.subscribe} names the two kinds by.
+ * What a subscription delivers to, and what {@link EnsService.subscribe} names the three kinds by.
  *
- * `SQS` and `EMAIL` are the two ENS takes, and `targetErn` means a different thing in each: an EQS queue's
- * ERN for one, a plain email address for the other - what an EMAIL subscription delivers to is not a
- * euclid resource at all.
+ * euclid-ndk 0.26.0 exports these same three values, and they are still spelled out here: the SDK is a
+ * type-only dependency in this app, so importing a constant from it would pull its runtime into the bundle
+ * for the sake of three strings. The same goes for the email statuses and the listing limit below.
+ *
+ * `targetErn` means something different in each: an EQS queue for `SQS`, an ESM bucket for `ESM`, and for
+ * `EMAIL` a plain email address, which is not a euclid resource at all. A queue or a bucket may be given
+ * by name rather than by ERN - the gateway resolves it in the caller's namespace, by the type - while an
+ * address is passed through untouched, or it would be turned into the ERN of a queue named after it.
  *
  * `SNS` is deliberately not here, although euclid-ndk exports a `TOPIC` constant for it and the shared
- * {@link Subscription} shape mentions it: a topic subscribing to a topic is an **ESM** bucket
- * subscription's target type, and `ens subscribe` refuses it with "Unsupported subscription type (SQS or
- * EMAIL)". It was offered by this page until now, and never worked.
+ * {@link Subscription} shape mentions it: a topic as a target belongs to an **ESM** bucket subscription,
+ * and `ens subscribe` refuses it. This page offered it until recently, and it never worked.
  */
 export const QUEUE = 'SQS';
+export const BUCKET = 'ESM';
 export const EMAIL = 'EMAIL';
 
 /** What {@link Topic.status} reads while a topic is holding rather than fanning out. */
 export const STOPPED = 'STOPPED';
 
 /**
- * What a topic's EMAIL subscriptions have not sent yet: one message on its way to one address.
+ * Whether a subscription delivers at all, whatever its filter says.
  *
- * Declared here rather than imported, because euclid-ndk carries nothing for emails at all - no DTO and no
- * `listEmails`. The shape is `handleListEmails`'s own, and two of its fields are conditional: a pending
- * email has a `nextAttemptAt` and a failed one usually an `expireAt`, so both are read as possibly absent
- * rather than trusted to be there.
- *
- * `body` is deliberately not among them: the server leaves it out, since an email's body is the topic
- * message it was made from and the message list already shows those.
+ * An **empty status counts as active**, which is the server's own reading: `isActive()` takes anything that
+ * is not `INACTIVE` as delivering, so a row written before the field existed is not a row in an unknown
+ * state - and neither is an ESM bucket subscription, whose rows carry no status at all.
  */
-export interface TopicEmail {
-    emailId: string;
-    messageId: string;
-    subscriptionErn: string;
-    recipient: string;
-    subject: string;
-    status: string;
-    /** Attempts started so far, the one in progress included. */
-    attempts: number;
-    lastError: string;
-    /** When a pending email may be sent, or when a sending one's claim runs out. Absent on a failed one. */
-    nextAttemptAt?: string;
-    /** When a failed email is removed. Absent while it is still being tried. */
-    expireAt?: string;
-    created: string;
-}
+export const SUBSCRIPTION_ACTIVE = 'ACTIVE';
+export const SUBSCRIPTION_INACTIVE = 'INACTIVE';
 
 /**
  * The three things an email in the outbox can be.
@@ -213,8 +200,24 @@ export class EnsService {
         return this.http.call(TARGET, 'update-message-body', {messageId: messageId, body: body});
     }
 
-    publishMessage(topicErn: string, body: string): Observable<unknown> {
-        return this.http.call(TARGET, 'publish-message', {ern: topicErn, body: body, attributes: {}});
+    /**
+     * Publishes a message to a topic, which fans it out to every subscription the topic has.
+     *
+     * The attributes travel with the message: onto each queue it is delivered to, into the object a
+     * bucket subscription writes, and into what {@link listMessages} keeps. They are also what a
+     * subscription filter is matched against - see {@link setSubscriptionFilter} - so they are how one
+     * topic feeds subscribers that each want a part of what is published to it.
+     *
+     * Only the body is measured against the topic's maximum message length; attributes travel alongside
+     * it rather than against it, which the server is explicit about. A body over the limit is refused
+     * with 400 naming both figures.
+     *
+     * Each attribute is a {@link Variant} - a type tag and a value - rather than a plain value, because
+     * that is what the server reads: it looks up `value` under the tag it was given and refuses to guess,
+     * so an untagged value is not a shorter spelling of the same thing.
+     */
+    publishMessage(topicErn: string, body: string, attributes: Record<string, Variant> = {}): Observable<unknown> {
+        return this.http.call(TARGET, 'publish-message', {ern: topicErn, body: body, attributes: attributes});
     }
 
     getMessageCount(ern: string): Observable<unknown> {
@@ -227,18 +230,57 @@ export class EnsService {
     }
 
     /**
-     * Delivers what arrives at this topic onward to a queue or an email address, from now on.
+     * Switches one subscription's delivery on or off.
      *
-     * `targetErn` is what the wire calls the target whichever kind it is: an EQS queue's ERN for
-     * {@link QUEUE}, and an email address for {@link EMAIL}, which is not an ERN and is not resolved as
-     * one. An address is checked when the subscription is made rather than at every send, so one the
-     * installation would never deliver to - a domain outside `euclid.modules.ens.smtp.allowed-domains`, or
-     * any address at all while `euclid.modules.ens.smtp.enabled` is off - is refused here and now, with
-     * the server's own sentence saying which of the two it was.
+     * An inactive subscription is not a paused one: a message published while it is off is not delivered
+     * when it comes back on. The topic keeps the message for its retention period and `resend-messages` is
+     * what hands it over afterwards - to every subscriber, which is why that is a separate decision.
      *
-     * An EMAIL subscription sends every message published to the topic as a plain-text email, with the
-     * message's `subject` attribute as the subject or the topic's name when it has none. What could not
-     * be sent waits in the topic's outbox - `euclid-cli ens list-emails`.
+     * The server upper-cases what it is given and refuses anything but the two values.
+     */
+    setSubscriptionStatus(ern: string, subscriptionStatus: string): Observable<Subscription> {
+        return this.http.call<Subscription>(TARGET, 'set-subscription-status', {
+            ern: ern,
+            status: subscriptionStatus,
+        });
+    }
+
+    /**
+     * Replaces one subscription's filter. An empty object removes it, and nothing is filtered again.
+     *
+     * Attribute name to a regular expression its **whole** value has to match, and **all** of them have to:
+     * a message missing one of the named attributes is not delivered, and neither is one whose value only
+     * contains the pattern rather than being it. Up to twenty attributes, patterns up to a kilobyte, and
+     * Boost's regular expressions rather than JavaScript's - the server compiles each one when it is set,
+     * so a pattern this cannot deliver with is refused here rather than silently dropping messages later.
+     *
+     * Replaces rather than merges, which is why it takes the whole map: there is no action to change one
+     * attribute of a filter, and an empty one is how a filter is removed.
+     */
+    setSubscriptionFilter(ern: string, filter: Record<string, string>): Observable<Subscription> {
+        return this.http.call<Subscription>(TARGET, 'set-subscription-filter', {ern: ern, filter: filter});
+    }
+
+    /**
+     * Delivers what arrives at this topic onward to a queue, a bucket or an email address, from now on.
+     *
+     * `targetErn` is what the wire calls the target whichever kind it is - see {@link QUEUE},
+     * {@link BUCKET} and {@link EMAIL} for what each of them makes of it.
+     *
+     * A {@link BUCKET} subscription stores every message as an object, keyed
+     * `<topic>/<yyyy>/<mm>/<dd>/<messageId>` with `.json`, `.xml` or `.txt` by the message's content type
+     * and dated by when it was published, with the message's attributes on the object. It needs
+     * `esm:put-object` on the bucket and is refused without it: subscribing a bucket is standing
+     * permission for ENS to write to it, and must not be a way around not having that permission
+     * yourself.
+     *
+     * An {@link EMAIL} subscription sends every message as a plain-text email, with the message's
+     * `subject` attribute as the subject or the topic's name when it has none. The address is checked
+     * when the subscription is made rather than at every send, so one the installation would never
+     * deliver to - a domain outside `euclid.modules.ens.smtp.allowed-domains`, or any address at all while
+     * `euclid.modules.ens.smtp.enabled` is off - is refused here and now, with the server's own sentence
+     * saying which of the two it was. What could not be sent waits in the topic's outbox, which the Emails
+     * tab shows.
      *
      * Subscribing the same target twice is not two subscriptions: the server derives a subscription's ERN
      * from the source, type and target and upserts it, so a repeat of the same triple leaves one row and
@@ -264,8 +306,8 @@ export class EnsService {
      * {@link EMAIL_SENDING} or {@link EMAIL_FAILED} - the server refuses anything else, and upper-cases
      * what it is given before checking.
      */
-    listEmails(topicErn: string, status = '', limit = DEFAULT_EMAIL_LIMIT): Observable<TopicEmail[]> {
-        return this.http.all<TopicEmail>(TARGET, 'list-emails', 'emails', {
+    listEmails(topicErn: string, status = '', limit = DEFAULT_EMAIL_LIMIT): Observable<EmailDelivery[]> {
+        return this.http.all<EmailDelivery>(TARGET, 'list-emails', 'emails', {
             topicErn: topicErn,
             status: status,
             limit: limit,

@@ -12,9 +12,16 @@ import {MatFormField, MatHint, MatLabel} from '@angular/material/form-field';
 import {MatInput} from '@angular/material/input';
 import {MatProgressBar} from '@angular/material/progress-bar';
 import {MatSnackBar} from '@angular/material/snack-bar';
+import {MatTabsModule} from '@angular/material/tabs';
+import {MatTooltip} from '@angular/material/tooltip';
 import {Subscription} from 'rxjs';
 import type {CreateUploadResult, StoredObject} from 'euclid-ndk';
 
+import {
+    AttributeListComponent,
+    attributeMapOf,
+    DraftAttribute,
+} from '../../../shared/attributes/attribute-list.component';
 import {byteConversion} from '../../../shared/byte-utils.component';
 import {EuclidError, isUnauthorized} from '../../../services/euclid-http.service';
 import {EuclidSessionService} from '../../../services/euclid-session.service';
@@ -71,6 +78,9 @@ const SESSION_WARNING_SECONDS = 30 * 60;
         MatHint,
         MatInput,
         MatProgressBar,
+        MatTabsModule,
+        MatTooltip,
+        AttributeListComponent,
     ],
 })
 export class EsmObjectUploadDialog implements OnDestroy {
@@ -78,6 +88,18 @@ export class EsmObjectUploadDialog implements OnDestroy {
     file: File | null = null;
     key = '';
     contentType = '';
+
+    /**
+     * The content typed in rather than chosen, for the small objects that are quicker to write than to
+     * save and pick: a declaration, a bit of JSON, a note next to the data it describes.
+     *
+     * A file wins where both are given - see {@link send} - because a file is the deliberate choice of the
+     * two: it was picked, and the box may simply still hold what somebody typed before picking it.
+     */
+    body = '';
+
+    /** The attributes the object is stored with, which go up with it rather than after it. */
+    attributes: DraftAttribute[] = [];
 
     phase: Phase = 'choosing';
     done = 0;
@@ -122,7 +144,19 @@ export class EsmObjectUploadDialog implements OnDestroy {
     }
 
     get valid(): boolean {
-        return this.file !== null && this.key.trim().length > 0 && this.phase === 'choosing';
+        return (this.file !== null || this.body.length > 0)
+            && this.key.trim().length > 0
+            && this.phase === 'choosing';
+    }
+
+    /** The count in the tab's own label, so the other tab says how many are over there. */
+    get attributesLabel(): string {
+        return this.attributes.length > 0 ? `Attributes (${this.attributes.length})` : 'Attributes';
+    }
+
+    /** What is about to be stored, which is a file where one was chosen and the box otherwise. */
+    get sizeLabel(): string {
+        return byteConversion(this.file ? this.file.size : new Blob([this.body]).size);
     }
 
     /** Whether this file goes up in parts, which is what the size decides. */
@@ -179,6 +213,26 @@ export class EsmObjectUploadDialog implements OnDestroy {
     }
 
     /**
+     * Whether an attribute carries characters an HTTP header cannot be trusted to carry.
+     *
+     * The same limit the key has and for the same reason: on these two actions the attributes travel as
+     * `x-euclid-attributes` rather than in the body, because the body is the object's bytes - so what
+     * survives is what a header value survives, and a browser sends anything above ASCII as one byte per
+     * character whatever the server expects to decode. A warning rather than a refusal, as the key's is:
+     * what the server makes of it is its business, and the attribute is one somebody chose on purpose.
+     *
+     * The names as well as the values, since both go into the same header. Only string values can carry
+     * this - a number or a bool is written as digits either way, and binary is base64 - so the check is on
+     * the text of the ones that are text.
+     */
+    get attributeWarning(): boolean {
+        // eslint-disable-next-line no-control-regex
+        const outside = /[^\x20-\x7e]/;
+        return this.attributes.some(attribute => outside.test(attribute.name)
+            || (typeof attribute.variant.value === 'string' && outside.test(attribute.variant.value)));
+    }
+
+    /**
      * Takes the chosen file, and describes it.
      *
      * The key starts as the prefix the user is already looking under plus the file's name, because a key
@@ -198,14 +252,30 @@ export class EsmObjectUploadDialog implements OnDestroy {
         }
     }
 
+    /**
+     * Puts the file back, so that what is typed in the box is what gets stored.
+     *
+     * The key is left as it is rather than cleared with the file: it is a key somebody has read by now,
+     * and a file chosen by mistake is no reason to make them type it again. It goes back to following the
+     * next file's name only if it was never edited, which is what {@link keyEdited} already says.
+     */
+    clearFile(): void {
+        this.file = null;
+    }
+
     /** The key stops following the file's name the moment somebody types a key of their own. */
     keyChanged(): void {
         this.keyEdited = true;
     }
 
-    /** Sends the file: in one request, or by opening an upload and sending every part of it. */
+    /**
+     * Stores what the dialog holds: in one request, or by opening an upload and sending every part of it.
+     *
+     * Typed content is always the one-request path, whatever its length: the box is not where gigabytes
+     * come from, and a multipart sequence exists to cut up a file a browser should not hold in memory.
+     */
     send(): void {
-        if (!this.valid || !this.file) {
+        if (!this.valid) {
             return;
         }
         this.error = '';
@@ -214,8 +284,14 @@ export class EsmObjectUploadDialog implements OnDestroy {
         if (!this.multipart) {
             this.phase = 'uploading';
             this.total = 1;
+            // The box as UTF-8 bytes when no file was chosen, which is what the object then is - the same
+            // reading euclid-ndk's `putObject` gives a string it is handed. `text/plain` rather than the
+            // service's `application/octet-stream`, since text is what was typed and a type that says so
+            // is what makes it readable again in the object page.
+            const data = this.file ?? new Blob([this.body], {type: 'text/plain'});
+            const contentType = this.contentType.trim() || (this.file ? '' : 'text/plain');
             this.track(this.esmService
-                .putObject(this.data.bucketErn, this.key.trim(), this.file, this.contentType.trim())
+                .putObject(this.data.bucketErn, this.key.trim(), data, contentType, attributeMapOf(this.attributes))
                 .subscribe({
                     next: (stored: StoredObject) => this.dialogRef.close(stored),
                     error: (error: Error) => this.stopped(error),
@@ -322,7 +398,7 @@ export class EsmObjectUploadDialog implements OnDestroy {
 
     private assemble(): void {
         this.phase = 'uploading';
-        this.track(this.esmService.completeUpload(this.uploadId).subscribe({
+        this.track(this.esmService.completeUpload(this.uploadId, attributeMapOf(this.attributes)).subscribe({
             // The ID is forgotten before the dialog closes: the upload is the server's now, and what is
             // left of this component must not try to abort something that has already been assembled.
             next: (stored: StoredObject) => {

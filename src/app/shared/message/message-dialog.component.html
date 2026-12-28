@@ -1,0 +1,61 @@
+<h2 mat-dialog-title>{{ data.title }}</h2>
+<!--
+  `data-form-type="other"` tells a password manager that this is not a sign-in form - the same attribute
+  the field dialog carries, for the same reason: a manager that takes a field here for a login overlays
+  its own icon and dropdown on it, which is how a field ends up unclickable with no sign of why.
+-->
+<mat-dialog-content class="mat-typography" data-form-type="other">
+    <mat-tab-group>
+        <mat-tab label="Body">
+            <div class="tab-body">
+                <!-- The input itself is never shown: a file picker is a button everywhere except in HTML. -->
+                <input #picker (change)="chooseFile($event)" aria-label="File to send" hidden type="file">
+                <div class="chosen">
+                    <button (click)="picker.click()" [matTooltipShowDelay]="1000" mat-stroked-button
+                            matTooltip="Fill the box with a file's text, replacing what is in it"
+                            type="button">
+                        Choose file
+                    </button>
+                    @if (fileName) {
+                        <span class="file">{{ fileName }} &mdash; {{ byteConversion(fileSize) }}</span>
+                    } @else {
+                        <span class="file empty">No file chosen</span>
+                    }
+                </div>
+
+                @if (bodyError) {
+                    <p class="caution">{{ bodyError }}</p>
+                }
+
+                <!--
+                  A plain box rather than a form field, as the message pages show a body in: whitespace is
+                  part of what is sent - a JSON document somebody formatted before sending it is unreadable
+                  with its newlines collapsed - and a box is the one control that keeps it exactly as typed.
+                -->
+                <textarea [(ngModel)]="body" aria-label="Message body" class="payload" name="body"
+                          spellcheck="false"></textarea>
+                <p class="note">
+                    {{ data.bodyNote }} What is sent is what is in the box &mdash; a file only fills it in.
+                    Up to {{ byteConversion(data.maxBodyLength) }}.
+                </p>
+            </div>
+        </mat-tab>
+        <mat-tab [label]="attributesLabel">
+            <div class="tab-body">
+                <attribute-list [(attributes)]="attributes" [note]="data.attributeNote" subject="message"/>
+            </div>
+        </mat-tab>
+    </mat-tab-group>
+</mat-dialog-content>
+<mat-dialog-actions align="end">
+    <button mat-button mat-dialog-close tabindex="-1">Cancel</button>
+    <!--
+      The tooltip is on the span rather than on the button, because a disabled button takes no pointer
+      events and so shows none: from the attributes tab, a button greyed out for a reason that is on the
+      other tab is otherwise a button greyed out for no reason at all.
+    -->
+    <span [matTooltipShowDelay]="1000"
+          [matTooltip]="valid ? '' : 'There is no body yet - the Body tab is where it goes'">
+        <button (click)="send()" [disabled]="!valid" mat-button>{{ data.confirm }}</button>
+    </span>
+</mat-dialog-actions>

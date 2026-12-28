@@ -1,59 +1,117 @@
 <h2 mat-dialog-title>Upload to {{ data.bucketName }}</h2>
 <mat-dialog-content class="mat-typography">
+    <mat-tab-group>
+        <mat-tab label="Content">
+            <div class="tab-body">
 
-    <!-- The input itself is never shown: a file picker is a button everywhere except in HTML. -->
-    <input #picker (change)="pick($event)" aria-label="File to upload" hidden type="file">
-    <div class="chosen">
-        <button (click)="picker.click()" [disabled]="phase !== 'choosing'" mat-stroked-button type="button">
-            Choose file
-        </button>
-        @if (file) {
-            <span class="file">{{ file.name }} &mdash; {{ byteConversion(file.size) }}</span>
-        } @else {
-            <span class="file empty">No file chosen</span>
-        }
-    </div>
+                <!-- The input itself is never shown: a file picker is a button everywhere except in HTML. -->
+                <input #picker (change)="pick($event)" aria-label="File to upload" hidden type="file">
+                <div class="chosen">
+                    <button (click)="picker.click()" [disabled]="phase !== 'choosing'" mat-stroked-button
+                            type="button">
+                        Choose file
+                    </button>
+                    @if (file) {
+                        <span class="file">{{ file.name }} &mdash; {{ byteConversion(file.size) }}</span>
+                        <button (click)="clearFile()" [disabled]="phase !== 'choosing'"
+                                [matTooltipShowDelay]="1000" mat-button
+                                matTooltip="Put the file back and store what is in the box instead"
+                                type="button">
+                            Remove
+                        </button>
+                    } @else {
+                        <span class="file empty">No file chosen</span>
+                    }
+                </div>
 
-    <mat-form-field class="field" subscriptSizing="dynamic">
-        <mat-label>Key</mat-label>
-        <input (keyup.enter)="send()" (ngModelChange)="keyChanged()" [(ngModel)]="key"
-               [disabled]="phase !== 'choosing'" aria-label="Key" matInput name="key" type="text">
-        <mat-hint>What the object is called in the bucket. Slashes are part of the name, not directories.</mat-hint>
-    </mat-form-field>
+                @if (!file) {
+                    <!--
+                      Only while no file is chosen, rather than disabled beside one: a file is what gets
+                      stored when there is one, and a box of text that will not be sent is a box that says
+                      the opposite. What was typed is still here if the file is taken back off.
 
-    @if (keyWarning) {
-        <p class="warning">
-            The key travels in an HTTP header, which carries ASCII. Anything outside it may arrive at the
-            server differently from how it reads here.
-        </p>
-    }
+                      A plain box rather than a form field, as the object page shows content in: whitespace
+                      is part of what is stored, and a box is the one control that keeps it as typed.
+                    -->
+                    <textarea [(ngModel)]="body" [disabled]="phase !== 'choosing'" aria-label="Object content"
+                              class="payload" name="body" spellcheck="false"></textarea>
+                    <p class="note">
+                        Or type the object&apos;s content, for something quicker to write than to save and
+                        pick. Stored as its UTF-8 bytes, which is what the object then is.
+                    </p>
+                }
 
-    <mat-form-field class="field" subscriptSizing="dynamic">
-        <mat-label>Content type</mat-label>
-        <input (keyup.enter)="send()" [(ngModel)]="contentType" [disabled]="phase !== 'choosing' || multipart"
-               aria-label="Content type" matInput name="contentType" type="text">
-        @if (multipart) {
-            <mat-hint>Not sent for a file this size: nothing in the multipart sequence carries one, so the
-                server decides.
-            </mat-hint>
-        } @else {
-            <mat-hint>What the object is, as it will be stored and served back.</mat-hint>
-        }
-    </mat-form-field>
+                <mat-form-field class="field" subscriptSizing="dynamic">
+                    <mat-label>Key</mat-label>
+                    <input (keyup.enter)="send()" (ngModelChange)="keyChanged()" [(ngModel)]="key"
+                           [disabled]="phase !== 'choosing'" aria-label="Key" matInput name="key" type="text">
+                    <mat-hint>What the object is called in the bucket. Slashes are part of the name, not
+                        directories.
+                    </mat-hint>
+                </mat-form-field>
 
-    @if (multipart && phase === 'choosing') {
-        <p class="note">
-            This goes up in {{ partCount }} parts of {{ partSizeLabel }}, four at a time &mdash; the same
-            pieces euclid's other clients cut a file this size into.
-        </p>
-    }
+                @if (keyWarning) {
+                    <p class="warning">
+                        The key travels in an HTTP header, which carries ASCII. Anything outside it may
+                        arrive at the server differently from how it reads here.
+                    </p>
+                }
 
-    @if (sessionWarning) {
-        <p class="warning">
-            Your session runs out in {{ minutesLeft }} minutes, and an upload this size may take longer. If
-            it does, this asks for your password and carries on from the part it stopped at.
-        </p>
-    }
+                <mat-form-field class="field" subscriptSizing="dynamic">
+                    <mat-label>Content type</mat-label>
+                    <input (keyup.enter)="send()" [(ngModel)]="contentType"
+                           [disabled]="phase !== 'choosing' || multipart" aria-label="Content type" matInput
+                           name="contentType" type="text">
+                    @if (multipart) {
+                        <mat-hint>Not sent for a file this size: nothing in the multipart sequence carries
+                            one, so the server decides.
+                        </mat-hint>
+                    } @else if (file) {
+                        <mat-hint>What the object is, as it will be stored and served back.</mat-hint>
+                    } @else {
+                        <mat-hint>What the object is, as it will be stored and served back. Empty is
+                            text/plain for something typed here.
+                        </mat-hint>
+                    }
+                </mat-form-field>
+
+                @if (multipart && phase === 'choosing') {
+                    <p class="note">
+                        This goes up in {{ partCount }} parts of {{ partSizeLabel }}, four at a time &mdash;
+                        the same pieces euclid&apos;s other clients cut a file this size into.
+                    </p>
+                }
+
+                @if (sessionWarning) {
+                    <p class="warning">
+                        Your session runs out in {{ minutesLeft }} minutes, and an upload this size may take
+                        longer. If it does, this asks for your password and carries on from the part it
+                        stopped at.
+                    </p>
+                }
+
+            </div>
+        </mat-tab>
+        <!--
+          Closed once the upload has started, because what is being stored is settled by then: the
+          attributes travel on the request that stores the object - the put, or the completion that
+          assembles the parts - and a row added while that is in flight would describe an object nobody
+          chose it for.
+        -->
+        <mat-tab [disabled]="phase !== 'choosing'" [label]="attributesLabel">
+            <div class="tab-body">
+                <attribute-list [(attributes)]="attributes" subject="object"
+                                note="Attributes are the object's own metadata, stored with it in the same request and read back with it. euclid's own system attributes are a second map beside them, and are not set from here."/>
+
+                @if (attributeWarning) {
+                    <p class="warning">
+                        An attribute here travels in an HTTP header, which carries ASCII. Anything outside it
+                        may arrive at the server differently from how it reads here.
+                    </p>
+                }
+            </div>
+        </mat-tab>
+    </mat-tab-group>
 
     @if (phase === 'uploading') {
         <div class="progress">

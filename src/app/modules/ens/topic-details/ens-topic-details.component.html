@@ -155,7 +155,7 @@
                                     </p>
                                     <button (click)="subscribe(topic)" [matTooltipShowDelay]="1000"
                                             aria-label="Subscribe" mat-icon-button
-                                            matTooltip="Deliver this topic onward to a queue, or out as an email">
+                                            matTooltip="Deliver this topic onward to a queue, into an ESM bucket, or out as an email">
                                         <mat-icon>add</mat-icon>
                                     </button>
                                 </div>
@@ -163,7 +163,7 @@
                                        class="mat-elevation-z8 euclid-table sized-to-content" mat-table>
                                     <ng-container matColumnDef="target">
                                         <th *matHeaderCellDef mat-header-cell
-                                            matTooltip="A queue's ERN, or the address an email subscription mails">
+                                            matTooltip="The queue or bucket delivered into, or the address an email subscription mails">
                                             Target
                                         </th>
                                         <td *matCellDef="let subscription" mat-cell>
@@ -174,6 +174,35 @@
                                     <ng-container matColumnDef="type">
                                         <th *matHeaderCellDef mat-header-cell matTooltip="What the target is">Kind</th>
                                         <td *matCellDef="let subscription" mat-cell>{{ targetKind(subscription) }}</td>
+                                    </ng-container>
+                                    <ng-container matColumnDef="status">
+                                        <th *matHeaderCellDef mat-header-cell
+                                            matTooltip="Whether anything is delivered to this target at all">
+                                            Status
+                                        </th>
+                                        <td *matCellDef="let subscription" mat-cell>
+                                            <!-- An inactive subscription is amber rather than red: nothing is
+                                                 wrong with it, it is switched off - and that is the one state
+                                                 worth spotting in a table of targets that all look alike. -->
+                                            @if (isActive(subscription)) {
+                                                <span>delivering</span>
+                                            } @else {
+                                                <span class="unfinished"
+                                                      matTooltip="Messages published while it is off are not handed over later">
+                                                    stopped
+                                                </span>
+                                            }
+                                        </td>
+                                    </ng-container>
+                                    <ng-container matColumnDef="filter">
+                                        <th *matHeaderCellDef mat-header-cell
+                                            matTooltip="Which message attributes decide whether a message is delivered">
+                                            Filter
+                                        </th>
+                                        <td *matCellDef="let subscription" [matTooltipShowDelay]="1000"
+                                            [matTooltip]="filterTooltip(subscription)"
+                                            mat-cell>{{ filterText(subscription) }}
+                                        </td>
                                     </ng-container>
                                     <ng-container matColumnDef="created">
                                         <th *matHeaderCellDef mat-header-cell>Created</th>
@@ -189,9 +218,25 @@
                                                     mat-icon-button matTooltip="Copy the target">
                                                 <mat-icon>content_copy</mat-icon>
                                             </button>
+                                            <button (click)="toggleSubscription(topic, subscription)"
+                                                    [matTooltipShowDelay]="1000" aria-label="Switch delivery"
+                                                    mat-icon-button
+                                                    [matTooltip]="isActive(subscription)
+                                                        ? 'Stop delivering to this target, and keep the subscription'
+                                                        : 'Deliver to this target again'">
+                                                <mat-icon>
+                                                    {{ isActive(subscription) ? 'pause_circle' : 'play_circle' }}
+                                                </mat-icon>
+                                            </button>
+                                            <button (click)="setFilter(topic, subscription)"
+                                                    [matTooltipShowDelay]="1000" aria-label="Filter"
+                                                    mat-icon-button
+                                                    matTooltip="Deliver only the messages whose attributes match">
+                                                <mat-icon>filter_alt</mat-icon>
+                                            </button>
                                             <button (click)="unsubscribe(topic, subscription)"
                                                     [matTooltipShowDelay]="1000" aria-label="Unsubscribe"
-                                                    mat-icon-button matTooltip="Stop delivering to this target">
+                                                    mat-icon-button matTooltip="Remove the subscription altogether">
                                                 <mat-icon>link_off</mat-icon>
                                             </button>
                                         </td>
@@ -265,7 +310,7 @@
                                         </ng-container>
                                         <ng-container matColumnDef="next">
                                             <th *matHeaderCellDef mat-header-cell
-                                                matTooltip="When it may be sent again, or when the instance sending it gives up its claim">
+                                                matTooltip="When a pending email may be tried again. A sending one has no time to show - when it moves next is its claim lapsing rather than anything scheduled - and a failed one is not tried again.">
                                                 Next attempt
                                             </th>
                                             <td *matCellDef="let email" mat-cell>{{ emailWaitFor(email) }}</td>
