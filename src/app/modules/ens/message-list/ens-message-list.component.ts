@@ -1,14 +1,15 @@
 import {Component, inject, ChangeDetectionStrategy} from '@angular/core';
 import {ActivatedRoute} from '@angular/router';
+import {catchError, of} from 'rxjs';
 import type {TopicMessage} from 'euclid-ndk';
 
 import {dateConversion} from '../../../shared/date-utils.component';
 import {EuclidListComponent} from '../../../shared/list/euclid-list.component';
 import {EUCLID_LIST_IMPORTS} from '../../../shared/list/list-imports';
 import {ListFeature} from '../../../shared/list/list-feature';
-import {EnsService} from '../service/ens.service';
+import {DEFAULT_MAX_MESSAGE_LENGTH, EnsService} from '../service/ens.service';
+import {askToPublish} from '../publish/publish-message';
 import {ensMessageListFeature} from './state/ens-message-list.state';
-import {textOf} from '../../../shared/resource-add/resource-add.component';
 
 /**
  * The messages one topic has kept.
@@ -73,13 +74,27 @@ export class EnsMessageListComponent extends EuclidListComponent<TopicMessage> {
         return this.topicErn.substring(this.topicErn.lastIndexOf(':') + 1);
     }
 
+    /**
+     * Publishes a message, after reading what the topic accepts.
+     *
+     * The topic is read first because this page is about its messages and never had the topic itself: the
+     * dialog turns a file down while it is being chosen rather than after the publish, and the figure it
+     * says that in is the topic's own. A read that fails opens the dialog on the installation default
+     * instead of stopping a publish that a file may not even be involved in - the server has the last word
+     * on the length either way.
+     */
     publishMessage(): void {
-        this.addThen(
-            'Publish a message',
-            [{name: 'body', label: 'Body', required: true}],
-            values => this.ensService.publishMessage(this.topicErn, textOf(values['body'])),
-            'Message published',
-        );
+        this.ensService.getTopic(this.topicErn)
+            .pipe(catchError(() => of(null)))
+            .subscribe(topic => askToPublish(
+                this.dialog,
+                this.topicName,
+                topic?.maxMessageLength || DEFAULT_MAX_MESSAGE_LENGTH,
+                request => this.run(
+                    this.ensService.publishMessage(this.topicErn, request.body, request.attributes),
+                    'Message published',
+                ),
+            ));
     }
 
     purgeTopic(): void {

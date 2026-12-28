@@ -1,6 +1,6 @@
 import {Injectable} from '@angular/core';
 import {map, Observable} from 'rxjs';
-import type {Queue, QueueMessage} from 'euclid-ndk';
+import type {Queue, QueueMessage, Variant} from 'euclid-ndk';
 
 import {EuclidHttpService, ListQuery, listPayload, PageQuery, pagePayload, Page} from '../../../services/euclid-http.service';
 import {EuclidSessionService} from '../../../services/euclid-session.service';
@@ -189,8 +189,22 @@ export class EqsService {
         return this.http.call(TARGET, 'update-message-body', {messageId: messageId, body: body});
     }
 
-    sendMessage(queueErn: string, body: string): Observable<unknown> {
-        return this.http.call(TARGET, 'send-message', {ern: queueErn, body: body, attributes: {}});
+    /**
+     * Puts a message on a queue.
+     *
+     * The attributes are the sender's own and come back on the received message, beside the body rather
+     * than in it - which is what lets a consumer route what it has taken without parsing the payload.
+     * euclid's envelope, `systemAttributes`, is a second map that travels with the message across every
+     * hop; it is not set from here, since what belongs in it is what a service passes on rather than what
+     * somebody types.
+     *
+     * Only the body is measured against the queue's maximum message length. Each attribute is a
+     * {@link Variant} - a type tag and a value - rather than a plain value, because that is what the server
+     * reads: it looks `value` up under the tag it was given and refuses to guess. See
+     * {@link import("../../../shared/variant-utils.js").variantOf}, which is what turns typed text into one.
+     */
+    sendMessage(queueErn: string, body: string, attributes: Record<string, Variant> = {}): Observable<unknown> {
+        return this.http.call(TARGET, 'send-message', {ern: queueErn, body: body, attributes: attributes});
     }
 
     deleteMessageById(messageId: string): Observable<unknown> {

@@ -2,9 +2,9 @@ import {inject} from '@angular/core';
 import {Actions, createEffect, ofType} from '@ngrx/effects';
 import {createAction, createFeatureSelector, createReducer, createSelector, on, props} from '@ngrx/store';
 import {catchError, forkJoin, map, of, switchMap} from 'rxjs';
-import type {Subscription, Topic} from 'euclid-ndk';
+import type {EmailDelivery, Subscription, Topic} from 'euclid-ndk';
 
-import {EnsService, TopicEmail} from '../../service/ens.service';
+import {EnsService} from '../../service/ens.service';
 
 /**
  * One topic, as the details page shows it: what it is, and who is listening.
@@ -17,7 +17,7 @@ import {EnsService, TopicEmail} from '../../service/ens.service';
 export interface EnsTopicDetailsState {
     topic: Topic | null;
     subscriptions: Subscription[];
-    emails: TopicEmail[];
+    emails: EmailDelivery[];
     loading: boolean;
     error: string | null;
 }
@@ -28,7 +28,7 @@ export const ensTopicDetailsActions = {
     load: createAction(`[${ensTopicDetailsFeatureKey}] Load`, props<{ern: string}>()),
     loadSuccess: createAction(
         `[${ensTopicDetailsFeatureKey}] Load success`,
-        props<{topic: Topic; subscriptions: Subscription[]; emails: TopicEmail[]}>(),
+        props<{topic: Topic; subscriptions: Subscription[]; emails: EmailDelivery[]}>(),
     ),
     loadFailure: createAction(`[${ensTopicDetailsFeatureKey}] Load failure`, props<{error: string}>()),
 };
@@ -103,7 +103,7 @@ export const loadTopic$ = createEffect(
             switchMap(({ern}) => forkJoin({
                 topic: service.getTopic(ern),
                 subscriptions: service.listSubscriptions(ern),
-                emails: service.listEmails(ern).pipe(catchError(() => of([] as TopicEmail[]))),
+                emails: service.listEmails(ern).pipe(catchError(() => of([] as EmailDelivery[]))),
             }).pipe(
                 map(({topic, subscriptions, emails}) =>
                     ensTopicDetailsActions.loadSuccess({topic, subscriptions, emails})),

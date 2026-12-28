@@ -125,7 +125,7 @@
                               matTooltip="When the object was last read, written, copied or moved - what a lifecycle rule decides by. One with nothing recorded against it shows its last modification instead, so this is never older than Modified. A read is written down at most once an hour.">
                             Last accessed
                         </span>
-                        <span class="value"><span class="text">{{ dateConversion(lastAccessedOf(object)) }}</span></span>
+                        <span class="value"><span class="text">{{ dateConversion(object.lastAccessed) }}</span></span>
                     </div>
                 </mat-card-content>
             </mat-card>

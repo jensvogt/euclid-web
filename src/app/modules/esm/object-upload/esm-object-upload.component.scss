@@ -8,7 +8,7 @@
   display: flex;
   align-items: center;
   gap: 12px;
-  padding: 4px 0 16px 0;
+  padding: 0 0 16px 0;
 }
 
 /* The name of a file nobody chose a key for yet, so it has to survive being long. */
@@ -54,4 +54,43 @@
   margin: 8px 0 0 0;
   background: #fdecea;
   border-radius: 4px;
+}
+
+/*
+ * What a tab holds, with the space the tab group brings none of.
+ *
+ * A floor under its height so that switching tabs does not resize the dialog: the content tab is a picker,
+ * a box and two fields, and the attributes tab starts as a button and one line.
+ */
+.tab-body {
+  padding: 20px 0 0 0;
+  min-height: 360px;
+}
+
+/*
+ * The content, when it is typed rather than chosen - the same box the object page shows an object's bytes
+ * in, where the reasoning is written out. Shorter here, because a dialog has its own scroll and its buttons
+ * have to stay in sight; `resize: vertical` is what a longer one is written in.
+ *
+ * `font-family: inherit` rather than nothing at all: a textarea does not inherit the page's font the way
+ * ordinary text does - the browser gives form controls their own - so leaving it unsaid is how the box ends
+ * up in a font nothing else in the dialog uses.
+ */
+.payload {
+  display: block;
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 180px;
+  max-height: 40vh;
+  resize: vertical;
+  margin: 0 0 8px 0;
+  padding: 12px;
+  background: rgba(0, 0, 0, 0.04);
+  border: 1px solid rgba(0, 0, 0, 0.12);
+  border-radius: 4px;
+  font-family: inherit;
+  font-size: small;
+  line-height: 1.45;
+  white-space: pre;
+  overflow: auto;
 }

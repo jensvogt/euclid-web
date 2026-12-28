@@ -1,0 +1,85 @@
+/*
+ * What a tab holds, with the space the tab group brings none of.
+ *
+ * A floor under its height so that switching tabs does not resize the dialog: the body is a box of a fixed
+ * height and the attributes are a table that starts empty, and without this the dialog would jump a couple
+ * of hundred pixels every time somebody looked at the other half of what they are publishing.
+ */
+.tab-body {
+  padding: 20px 0 0 0;
+  min-height: 340px;
+}
+
+/*
+ * The body, as the message pages show one - see `.payload` in `details.component.scss`, where the
+ * reasoning is written out. Shorter here, because a dialog has its own scroll and its buttons have to stay
+ * in sight; `resize: vertical` is what a longer body is read in.
+ *
+ * `font-family: inherit` rather than nothing at all: a textarea does not inherit the page's font the way
+ * ordinary text does - the browser gives form controls their own - so leaving it unsaid is how the box ends
+ * up in a font nothing else in the dialog uses.
+ */
+.payload {
+  display: block;
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 260px;
+  max-height: 50vh;
+  resize: vertical;
+  margin: 0 0 12px 0;
+  padding: 12px;
+  background: rgba(0, 0, 0, 0.04);
+  border: 1px solid rgba(0, 0, 0, 0.12);
+  border-radius: 4px;
+  font-family: inherit;
+  font-size: small;
+  line-height: 1.45;
+  white-space: pre;
+  overflow: auto;
+}
+
+/* What the dialog says about what it is asking for, under the thing it is saying it about. */
+.note {
+  margin: 0 0 12px 0;
+  font-size: small;
+  opacity: 0.75;
+}
+
+/*
+ * Why the last file was not taken.
+ *
+ * The same yellow a details page gives a caveat and the field dialog gives its notes, because it is the
+ * same kind of thing: nothing failed and nothing was sent - a file was turned down before it reached the
+ * box, and the sentence says what to choose instead.
+ */
+.caution {
+  margin: 0 0 12px 0;
+  padding: 12px 16px;
+  border-radius: 4px;
+  background: #fff8e1;
+  font-size: small;
+}
+
+/*
+ * The file picker, laid out as the upload dialog lays its own out - the same control doing the same job,
+ * and the two are opened from pages two clicks apart.
+ */
+.chosen {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 0 0 16px 0;
+}
+
+/* The name of whatever was chosen, which has to survive being long. */
+.file {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: 0;
+  font-size: small;
+}
+
+.empty {
+  opacity: 0.6;
+}

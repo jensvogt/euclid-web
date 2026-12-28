@@ -36,7 +36,6 @@ import {
     PageQuery,
     pagePayload,
 } from '../../../services/euclid-http.service';
-import {textFrom} from '../../../shared/text-utils';
 
 export const TARGET = 'esm';
 
@@ -498,12 +497,22 @@ export class EsmService {
      *
      * One request, so the whole object has to fit in one: {@link uploadFile} is what decides whether it
      * does, and takes the multipart path when it does not.
+     *
+     * The attributes travel as a header too, and for the same reason the key does - see
+     * {@link attributeHeader}.
      */
-    putObject(bucketErn: string, key: string, data: Blob, contentType = ''): Observable<StoredObject> {
+    putObject(
+        bucketErn: string,
+        key: string,
+        data: Blob,
+        contentType = '',
+        attributes: Record<string, Variant> = {},
+    ): Observable<StoredObject> {
         return this.http.postBytes<StoredObject>(TARGET, 'put-object', data, {
             'x-euclid-bucket-ern': bucketErn,
             'x-euclid-key': key,
             'Content-Type': contentType || 'application/octet-stream',
+            ...attributeHeader(attributes),
         }, OWNS_EXPIRY);
     }
 
@@ -633,9 +642,9 @@ export class EsmService {
      * Retried like a part is, and for a stronger reason: failing here discards every part already
      * uploaded. An upload the server did accept answers a repeat with 404 rather than assembling twice.
      */
-    completeUpload(uploadId: string): Observable<StoredObject> {
+    completeUpload(uploadId: string, attributes: Record<string, Variant> = {}): Observable<StoredObject> {
         return this.http
-            .call<StoredObject>(TARGET, 'complete-upload', {uploadId: uploadId}, {}, OWNS_EXPIRY)
+            .call<StoredObject>(TARGET, 'complete-upload', {uploadId: uploadId}, attributeHeader(attributes), OWNS_EXPIRY)
             .pipe(retryTransient());
     }
 
@@ -759,23 +768,6 @@ export class EsmService {
 }
 
 /**
- * When the object was last used, which the SDK's {@link EsmObject} does not declare.
- *
- * `list-objects` carries `lastAccessed` on every object - the lifecycle sweep decides what to archive by
- * it, so the server has to keep it - while euclid-ndk 0.24.0 leaves the field out of the type. The views
- * read the server's answer as it comes rather than through the SDK's converters, so the value is there at
- * runtime and only the type is behind; this reads it in the one place that shows it, and can go when the
- * SDK declares the field.
- *
- * What comes back is the object's *last use* rather than its last read: `EsmMapper::toDto` fills it with
- * `LastUsed()`, which is the last access or the last modification for an object with no access recorded
- * against it. So it is never blank, and never older than `modified`.
- */
-export function lastAccessedOf(object: EsmObject): string {
-    return textFrom((object as unknown as Record<string, unknown>)['lastAccessed']);
-}
-
-/**
  * The bucket's name out of its ERN, which is the last segment of one.
  *
  * A view that was handed an ERN by a route has no bucket to read the name off until the server answers,
@@ -783,4 +775,22 @@ export function lastAccessedOf(object: EsmObject): string {
  */
 export function bucketNameOf(ern: string): string {
     return ern.substring(ern.lastIndexOf(':') + 1);
+}
+
+/**
+ * The attributes as `put-object` and `complete-upload` take them, or nothing at all.
+ *
+ * A header rather than a field, because on these two actions the body is not available for it: on the first
+ * it is the object's bytes, and on the second the server is assembling them. The JSON is the same shape
+ * `set-object-attributes` takes, so there is one representation of an attribute map rather than two - the
+ * server says exactly this where it reads the header.
+ *
+ * Left out entirely when there are none, rather than sent as `{}`: an empty header is a header the server
+ * reads as "no attributes" either way, and the two paths that carry this are the ones a browser sends most
+ * bytes through.
+ */
+function attributeHeader(attributes: Record<string, Variant>): Record<string, string> {
+    return Object.keys(attributes).length === 0
+        ? {}
+        : {'x-euclid-attributes': JSON.stringify(attributes)};
 }

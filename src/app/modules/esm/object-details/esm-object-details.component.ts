@@ -12,7 +12,7 @@ import {MatTabsModule} from '@angular/material/tabs';
 import {MatTooltip} from '@angular/material/tooltip';
 import {HttpResponse} from '@angular/common/http';
 import {Store} from '@ngrx/store';
-import {from, interval, map, mergeMap, Observable, Subscription, tap} from 'rxjs';
+import {from, interval, map, mergeMap, Observable, Subscription, tap, throwError} from 'rxjs';
 import type {EsmObject, ObjectVersion, ObjectVersions, Variant} from 'euclid-ndk';
 
 import {byteConversion} from '../../../shared/byte-utils.component';
@@ -20,10 +20,11 @@ import {dateConversion} from '../../../shared/date-utils.component';
 import {FooterComponent} from '../../../shared/footer/footer.component';
 import {autoReloadPeriod} from '../../../shared/list/euclid-list.component';
 import {EuclidResourceComponent} from '../../../shared/resource/euclid-resource.component';
-import {bucketNameOf, EsmService, lastAccessedOf, MAX_INLINE_SIZE} from '../service/esm.service';
+import {bucketNameOf, EsmService, MAX_INLINE_SIZE} from '../service/esm.service';
 import {esmObjectDetailsActions, esmObjectDetailsSelectors} from './state/esm-object-details.state';
 import {textOf} from '../../../shared/resource-add/resource-add.component';
 import {textFrom} from '../../../shared/text-utils';
+import {ATTRIBUTE_VALUE_HINT, DEFAULT_VARIANT_TYPE, variantOf, VARIANT_TYPES} from '../../../shared/variant-utils';
 
 /** One attribute, as the table shows it: euclid keys them by name, and a table wants rows. */
 export interface ObjectAttributeRow {
@@ -31,15 +32,6 @@ export interface ObjectAttributeRow {
     type: string;
     value: string;
 }
-
-/**
- * The types euclid stores an attribute under.
- *
- * Offered as they are rather than narrowed to the two anybody types by hand, because the dialog that
- * edits an attribute starts from the type it already has: a list without `binary` in it would silently
- * turn a binary attribute into a string the first time somebody corrected its value.
- */
-const VARIANT_TYPES = ['string', 'int', 'long', 'float', 'double', 'bool', 'binary'];
 
 /**
  * What an object's bytes turned out to be, and how they can be shown.
@@ -141,7 +133,6 @@ export class EsmObjectDetailsComponent extends EuclidResourceComponent implement
 
     protected readonly byteConversion = byteConversion;
     protected readonly dateConversion = dateConversion;
-    protected readonly lastAccessedOf = lastAccessedOf;
 
     private readonly store = inject(Store);
     private readonly route = inject(ActivatedRoute);
@@ -280,14 +271,15 @@ export class EsmObjectDetailsComponent extends EuclidResourceComponent implement
             'Add an attribute to ' + object.key,
             [
                 {name: 'name', label: 'Name', required: true},
-                {name: 'value', label: 'Value'},
-                {name: 'type', label: 'Type', type: 'select', options: VARIANT_TYPES, value: 'string'},
+                {name: 'value', label: 'Value', hint: ATTRIBUTE_VALUE_HINT},
+                {name: 'type', label: 'Type', type: 'select', options: VARIANT_TYPES, value: DEFAULT_VARIANT_TYPE},
             ],
-            values => this.esmService.addObjectAttribute(
-                object.ern,
-                textOf(values['name']),
-                variantOf(textOf(values['type']), textOf(values['value'])),
-            ),
+            values => {
+                const variant = variantOf(textOf(values['type']), textOf(values['value']));
+                return typeof variant === 'string'
+                    ? throwError(() => new Error(variant))
+                    : this.esmService.addObjectAttribute(object.ern, textOf(values['name']), variant);
+            },
             'Attribute added',
             'Add',
         );
@@ -303,14 +295,15 @@ export class EsmObjectDetailsComponent extends EuclidResourceComponent implement
         this.addThen(
             'Edit ' + attribute.name,
             [
-                {name: 'value', label: 'Value', value: attribute.value},
+                {name: 'value', label: 'Value', value: attribute.value, hint: ATTRIBUTE_VALUE_HINT},
                 {name: 'type', label: 'Type', type: 'select', options: VARIANT_TYPES, value: attribute.type},
             ],
-            values => this.esmService.setObjectAttribute(
-                object.ern,
-                attribute.name,
-                variantOf(textOf(values['type']), textOf(values['value'])),
-            ),
+            values => {
+                const variant = variantOf(textOf(values['type']), textOf(values['value']));
+                return typeof variant === 'string'
+                    ? throwError(() => new Error(variant))
+                    : this.esmService.setObjectAttribute(object.ern, attribute.name, variant);
+            },
             'Attribute changed',
             'Save',
         );
@@ -582,27 +575,6 @@ function versionsToShow(versions: ObjectVersions | null): ObjectVersions | null 
         return null;
     }
     return versions;
-}
-
-/**
- * What the user typed, tagged with the type they chose.
- *
- * The dialog answers in strings whatever the field was, so a numeric type has to be converted back or
- * the server is handed `"17"` where it was told to expect a number. An unreadable number is sent as
- * zero rather than as `NaN`, which is not JSON and would be dropped on the way out.
- */
-function variantOf(type: string, value: string): Variant {
-    switch (type) {
-        case 'int':
-        case 'long':
-        case 'float':
-        case 'double':
-            return {type: type, value: Number(value) || 0};
-        case 'bool':
-            return {type: type, value: value.trim().toLowerCase() === 'true'};
-        default:
-            return {type: type, value: value};
-    }
 }
 
 /**

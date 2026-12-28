@@ -1,0 +1,64 @@
+.toolbar {
+  margin: 0 0 16px 0;
+}
+
+/*
+ * Every column as wide as what is in it, with the value taking the slack.
+ *
+ * The same idea as `sized-to-content.fill-value` on a details page, spelled out here for the reason that
+ * page spells it out too: component styles are scoped to the component that declares them. Three of the
+ * four columns are a handful of characters - a name, a type, and one icon - so the value is the only one
+ * with anything to do with the width that is left.
+ */
+.euclid-table {
+  width: 100%;
+}
+
+.euclid-table th,
+.euclid-table td {
+  width: 1px;
+  white-space: nowrap;
+  padding-right: 16px;
+}
+
+.euclid-table th.mat-column-value,
+.euclid-table td.mat-column-value {
+  width: 100%;
+  max-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* An icon's width and no more - the column has no heading and holds one button. */
+.euclid-table th.mat-column-actions,
+.euclid-table td.mat-column-actions {
+  padding-right: 0;
+  text-align: right;
+}
+
+/* A value is a payload rather than prose, and is read character by character when it is a checksum. */
+.euclid-table td.value {
+  font-family: 'Roboto Mono', 'Courier New', monospace;
+  font-size: small;
+}
+
+.note {
+  margin: 0 0 12px 0;
+  font-size: small;
+  opacity: 0.75;
+}
+
+/*
+ * Why the last attribute was not added.
+ *
+ * The same yellow a details page gives a caveat and the field dialog gives its notes, because it is the
+ * same kind of thing: nothing failed and nothing was sent - a value was turned down before it reached the
+ * list, and the sentence says what to type instead.
+ */
+.caution {
+  margin: 0 0 12px 0;
+  padding: 12px 16px;
+  border-radius: 4px;
+  background: #fff8e1;
+  font-size: small;
+}

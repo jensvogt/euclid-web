@@ -18,7 +18,14 @@ import {FooterComponent} from '../../../shared/footer/footer.component';
 import {autoReloadPeriod} from '../../../shared/list/euclid-list.component';
 import {EuclidResourceComponent} from '../../../shared/resource/euclid-resource.component';
 import {ResourceTag, ResourceTagsComponent} from '../../../shared/tags/resource-tags.component';
-import {EqsService, MAX_QUEUE_DELAY, queueNameOf, STOPPED} from '../service/eqs.service';
+import {
+    DEFAULT_MAX_MESSAGE_LENGTH,
+    EqsService,
+    MAX_QUEUE_DELAY,
+    queueNameOf,
+    STOPPED,
+} from '../service/eqs.service';
+import {askToSend} from '../send/send-message';
 import {eqsQueueDetailsActions, eqsQueueDetailsSelectors} from './state/eqs-queue-details.state';
 import {textOf} from '../../../shared/resource-add/resource-add.component';
 
@@ -107,12 +114,14 @@ export class EqsQueueDetailsComponent extends EuclidResourceComponent implements
     }
 
     sendMessage(queue: Queue): void {
-        this.addThen(
-            'Send a message to ' + queue.name,
-            [{name: 'body', label: 'Body', required: true}],
-            values => this.eqsService.sendMessage(queue.ern, textOf(values['body'])),
-            'Message sent',
-            'Send',
+        askToSend(
+            this.dialog,
+            queue.name,
+            queue.maxMessageLength || DEFAULT_MAX_MESSAGE_LENGTH,
+            request => this.run(
+                this.eqsService.sendMessage(queue.ern, request.body, request.attributes),
+                'Message sent',
+            ),
         );
     }
 

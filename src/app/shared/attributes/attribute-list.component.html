@@ -1,0 +1,50 @@
+<div class="toolbar">
+    <button (click)="add()" [matTooltipShowDelay]="1000" mat-stroked-button
+            [matTooltip]="'Add one attribute to this ' + subject" type="button">
+        <mat-icon>add</mat-icon>
+        Add attribute
+    </button>
+</div>
+
+@if (attributes.length > 0) {
+    <table [dataSource]="attributes" class="euclid-table" mat-table>
+        <ng-container matColumnDef="name">
+            <th *matHeaderCellDef mat-header-cell>Name</th>
+            <td *matCellDef="let attribute" mat-cell>{{ attribute.name }}</td>
+        </ng-container>
+        <ng-container matColumnDef="type">
+            <th *matHeaderCellDef mat-header-cell
+                matTooltip="What euclid stores it as, and hands back untouched">Type
+            </th>
+            <td *matCellDef="let attribute" mat-cell>{{ attribute.variant.type }}</td>
+        </ng-container>
+        <ng-container matColumnDef="value">
+            <th *matHeaderCellDef mat-header-cell>Value</th>
+            <td *matCellDef="let attribute" class="value" mat-cell>
+                {{ textFrom(attribute.variant.value) }}
+            </td>
+        </ng-container>
+        <ng-container matColumnDef="actions">
+            <th *matHeaderCellDef mat-header-cell></th>
+            <td *matCellDef="let attribute" mat-cell>
+                <button (click)="remove(attribute)" [matTooltipShowDelay]="1000"
+                        [matTooltip]="'Take this attribute off the ' + subject" aria-label="Remove attribute"
+                        mat-icon-button type="button">
+                    <mat-icon>delete</mat-icon>
+                </button>
+            </td>
+        </ng-container>
+        <tr *matHeaderRowDef="columns" mat-header-row></tr>
+        <tr *matRowDef="let row; columns: columns" mat-row></tr>
+    </table>
+} @else {
+    <p class="note">No attributes. The {{ subject }} carries none.</p>
+}
+
+@if (attributeError) {
+    <p class="caution">{{ attributeError }}</p>
+}
+
+@if (note) {
+    <p class="note">{{ note }}</p>
+}

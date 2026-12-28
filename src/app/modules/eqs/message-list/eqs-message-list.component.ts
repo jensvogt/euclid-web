@@ -1,5 +1,6 @@
 import {Component, inject, ChangeDetectionStrategy} from '@angular/core';
 import {ActivatedRoute} from '@angular/router';
+import {catchError, of} from 'rxjs';
 import type {QueueMessage} from 'euclid-ndk';
 
 import {byteConversion} from '../../../shared/byte-utils.component';
@@ -7,9 +8,9 @@ import {dateConversion} from '../../../shared/date-utils.component';
 import {EuclidListComponent} from '../../../shared/list/euclid-list.component';
 import {EUCLID_LIST_IMPORTS} from '../../../shared/list/list-imports';
 import {ListFeature} from '../../../shared/list/list-feature';
-import {EqsService, queueNameOf} from '../service/eqs.service';
+import {DEFAULT_MAX_MESSAGE_LENGTH, EqsService, queueNameOf} from '../service/eqs.service';
+import {askToSend} from '../send/send-message';
 import {eqsMessageListFeature} from './state/eqs-message-list.state';
-import {textOf} from '../../../shared/resource-add/resource-add.component';
 
 /**
  * One queue's messages.
@@ -57,13 +58,27 @@ export class EqsMessageListComponent extends EuclidListComponent<QueueMessage> {
         return queueNameOf(this.queueErn);
     }
 
+    /**
+     * Sends a message, after reading what the queue accepts.
+     *
+     * The queue is read first because this page is about its messages and never had the queue itself: the
+     * dialog turns a file down while it is being chosen rather than after the send, and the figure it says
+     * that in is the queue's own. A read that fails opens the dialog on the installation default instead of
+     * stopping a send that a file may not even be involved in - the server has the last word on the length
+     * either way.
+     */
     sendMessage(): void {
-        this.addThen(
-            'Send a message',
-            [{name: 'body', label: 'Body', required: true}],
-            values => this.eqsService.sendMessage(this.queueErn, textOf(values['body'])),
-            'Message sent',
-        );
+        this.eqsService.getQueue(this.queueErn)
+            .pipe(catchError(() => of(null)))
+            .subscribe(queue => askToSend(
+                this.dialog,
+                this.queueName,
+                queue?.maxMessageLength || DEFAULT_MAX_MESSAGE_LENGTH,
+                request => this.run(
+                    this.eqsService.sendMessage(this.queueErn, request.body, request.attributes),
+                    'Message sent',
+                ),
+            ));
     }
 
     deleteMessage(message: QueueMessage): void {
