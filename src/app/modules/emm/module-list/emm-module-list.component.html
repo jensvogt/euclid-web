@@ -1,0 +1,172 @@
+<mat-card appearance="outlined" style="margin: 3px;">
+    <mat-card-header>
+        <button (click)="back()" aria-label="Back" mat-icon-button>
+            <mat-icon>arrow_back</mat-icon>
+        </button>
+        <span class="fill-remaining-space">Modules ({{ total$ | async }})</span>
+        <button (click)="refresh()" [matTooltipShowDelay]="1000" aria-label="Refresh" mat-icon-button
+                matTooltip="Refresh the module list">
+            <mat-icon>refresh</mat-icon>
+        </button>
+        <button [matTooltipShowDelay]="1000" [routerLink]="['/metrics/emm']" aria-label="Monitoring" mat-icon-button
+                matTooltip="Monitoring of the EMM counters">
+            <mat-icon>
+                <span class="material-symbols-outlined">monitoring</span>
+            </mat-icon>
+        </button>
+        <button [matMenuTriggerFor]="mainmenu" [matTooltipShowDelay]="1000" aria-label="Main menu" mat-icon-button
+                matTooltip="More...">
+            <mat-icon>more_vert</mat-icon>
+        </button>
+        <mat-menu #mainmenu="matMenu" xPosition="before">
+            <button (click)="autoReload()" mat-menu-item>
+                <mat-icon>
+                    <span class="material-symbols-outlined">hourglass</span>
+                </mat-icon>
+                <span>Auto Reload</span>
+            </button>
+        </mat-menu>
+    </mat-card-header>
+    <mat-card-content>
+        <module-stats/>
+        <mat-card appearance="outlined" style="margin: -10px;">
+            <mat-card-actions align="start">
+                <list-search [list]="this" label="Module"/>
+            </mat-card-actions>
+            <div class="table-container">
+                <table (matSortChange)="sortChange($event)" [dataSource]="(items$ | async) ?? []"
+                       class="mat-elevation-z8 euclid-table sized-to-content" mat-table matSort>
+                    <ng-container matColumnDef="name">
+                        <th *matHeaderCellDef mat-header-cell mat-sort-header
+                            matTooltip="The module's name, as the manager runs it. euclid's own modules only - an application pool is on the EAP applications page and a transfer server on the ETS one.">
+                            Module
+                        </th>
+                        <td *matCellDef="let module" mat-cell>
+                            <div class="with-icon">
+                                <mat-nav-list>
+                                    <a [matTooltipShowDelay]="1000" mat-list-item
+                                       matTooltip="Show the module, its limits and the processes the manager has for it"
+                                       routerLink="./module/{{ module.name }}">{{ module.name }}</a>
+                                </mat-nav-list>
+                                <button [cdkCopyToClipboard]="module.name" [matTooltipShowDelay]="1000"
+                                        aria-label="Copy" mat-icon-button
+                                        matTooltip="Copy the name to the clipboard">
+                                    <mat-icon class="copy-icon">content_copy</mat-icon>
+                                </button>
+                            </div>
+                        </td>
+                    </ng-container>
+                    <!--
+                      What the pool is doing, judged against what it is meant to be doing: a module
+                      switched off, stopped on purpose or not in use at all reads plainly, and the
+                      unfinished colour is kept for one that should be up and is not.
+                    -->
+                    <ng-container matColumnDef="state">
+                        <th *matHeaderCellDef mat-header-cell mat-sort-header
+                            matTooltip="What the module's process pool is doing, as the manager sees it. DISABLED is switched off in its configuration; NOT USED is EMD while the documents are in MongoDB.">
+                            State
+                        </th>
+                        <td *matCellDef="let module" mat-cell>
+                            <span [class.unfinished]="unwell(module)" [matTooltipShowDelay]="1000"
+                                  [matTooltip]="stateTooltip(module)">{{ module.state }}</span>
+                        </td>
+                    </ng-container>
+                    <ng-container matColumnDef="instances">
+                        <th *matHeaderCellDef mat-header-cell mat-sort-header
+                            matTooltip="Instances running, against the ceiling the autoscaler may grow to. The floor is in the scale dialog.">
+                            Instances
+                        </th>
+                        <td *matCellDef="let module" mat-cell
+                            [matTooltip]="'Floor ' + module.minInForce + ', ceiling ' + module.maxInForce">
+                            {{ instanceText(module) }}
+                        </td>
+                    </ng-container>
+                    <ng-container matColumnDef="threads">
+                        <th *matHeaderCellDef mat-header-cell mat-sort-header
+                            matTooltip="Worker threads each instance runs with, where somebody has set one. Otherwise the module's own default, which is compiled into it.">
+                            Threads
+                        </th>
+                        <td *matCellDef="let module" mat-cell>{{ threadText(module) }}</td>
+                    </ng-container>
+                    <ng-container matColumnDef="autoRestart">
+                        <th *matHeaderCellDef mat-header-cell mat-sort-header
+                            matTooltip="Whether the manager starts the module again when its process exits. No means a crash leaves it stopped until somebody starts it.">
+                            Auto-restart
+                        </th>
+                        <td *matCellDef="let module" mat-cell>{{ module.autoRestart ? 'yes' : 'no' }}</td>
+                    </ng-container>
+                    <ng-container matColumnDef="created">
+                        <th *matHeaderCellDef mat-header-cell mat-sort-header
+                            matTooltip="When the module was registered with the manager">Created
+                        </th>
+                        <td *matCellDef="let module" mat-cell>{{ dateConversion(module.created) }}</td>
+                    </ng-container>
+                    <ng-container matColumnDef="modified">
+                        <th *matHeaderCellDef mat-header-cell mat-sort-header
+                            matTooltip="When the module's definition last changed">Modified
+                        </th>
+                        <td *matCellDef="let module" mat-cell>{{ dateConversion(module.modified) }}</td>
+                    </ng-container>
+                    <!--
+                      Every one of these is a request the manager acts on a tick later, which is why the
+                      row does not change under the click. What EMM will accept decides what is offered:
+                      start and stop only for a core euclid module, and neither restart nor a scale for
+                      one that is stopped - a greyed-out button beats being refused after the click.
+                    -->
+                    <ng-container matColumnDef="actions">
+                        <th *matHeaderCellDef mat-header-cell matTooltip="Actions">Actions</th>
+                        <td *matCellDef="let module" mat-cell>
+                            <button (click)="toggleModule(module)"
+                                    [disabled]="module.desiredStopped ? !canStart(module) : !canStop(module)"
+                                    [matTooltipShowDelay]="1000"
+                                    [matTooltip]="module.desiredStopped
+                                        ? 'Ask the manager to run it again'
+                                        : 'Ask the manager to keep it stopped'"
+                                    aria-label="Start or stop" mat-icon-button>
+                                <mat-icon>{{ module.desiredStopped ? 'play_arrow' : 'stop' }}</mat-icon>
+                            </button>
+                            <button (click)="restartModule(module)" [disabled]="!canRestart(module)"
+                                    [matTooltipShowDelay]="1000" aria-label="Restart" mat-icon-button
+                                    matTooltip="Cycle every instance, one per reconcile tick">
+                                <mat-icon>restart_alt</mat-icon>
+                            </button>
+                            <button (click)="scaleModule(module)" [disabled]="module.desiredStopped"
+                                    [matTooltipShowDelay]="1000" aria-label="Scale" mat-icon-button
+                                    matTooltip="The floor and the ceiling the autoscaler works between">
+                                <mat-icon>height</mat-icon>
+                            </button>
+                            <button (click)="setThreads(module)" [matTooltipShowDelay]="1000"
+                                    aria-label="Worker threads" mat-icon-button
+                                    matTooltip="Worker threads each instance runs with">
+                                <mat-icon>linear_scale</mat-icon>
+                            </button>
+                            <button [matTooltipShowDelay]="1000" aria-label="Instances" mat-icon-button
+                                    matTooltip="Show the module and the processes the manager has for it"
+                                    routerLink="./module/{{ module.name }}">
+                                <mat-icon>
+                                    <span class="material-symbols-outlined">list_alt</span>
+                                </mat-icon>
+                            </button>
+                        </td>
+                    </ng-container>
+                    <tr *matHeaderRowDef="columns" mat-header-row></tr>
+                    <tr *matRowDef="let row; columns: columns;" mat-row></tr>
+                    <tr *matNoDataRow class="mat-row">
+                        <td [attr.colspan]="columns.length" class="mat-cell">No modules in the registry.</td>
+                    </tr>
+                </table>
+            </div>
+            <mat-paginator (page)="handlePageEvent($event)"
+                           [disabled]="disabled"
+                           [hidePageSize]="hidePageSize"
+                           [length]="(total$ | async) ?? 0"
+                           [pageIndex]="(pageIndex$ | async) ?? 0"
+                           [pageSizeOptions]="showPageSizeOptions ? pageSizeOptions : []"
+                           [pageSize]="(pageSize$ | async) ?? 10"
+                           [showFirstLastButtons]="showFirstLastButtons"
+                           aria-label="Select page" style="width:99%; margin-left:15px">
+            </mat-paginator>
+        </mat-card>
+        <footer-component [lastUpdate]="lastUpdate"/>
+    </mat-card-content>
+</mat-card>

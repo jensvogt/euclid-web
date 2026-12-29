@@ -36,8 +36,9 @@ export interface EuclidModule {
      * and the way into its other lists above it - see {@link ModuleStatsComponent}. A separate page of
      * counts in front of that was one click between somebody and the thing they came for.
      *
-     * Absent for a module with no list view at all, which EMM is: the registry is what EMM holds, and
-     * there is no page of it yet.
+     * Optional because a module may be listed here before it has a page. Every one of them has one now;
+     * EMM was the last without, and the modules tile falls back to its monitoring where a route is still
+     * missing.
      */
     route?: string;
     /** What it holds, in the order its dashboard shows them. */
@@ -157,12 +158,11 @@ export const EUCLID_MODULES: EuclidModule[] = [
         ],
     },
     {
-        // No list view yet: the registry is counted and the modules themselves are read from the status
-        // panel above it. A page for starting, stopping and scaling them is EMM's to gain next.
         target: 'emm',
         label: 'Module Registry (EMM)',
+        route: '/emm-module-list',
         resources: [
-            {label: 'Modules', action: 'list-modules', field: 'modules', paged: false},
+            {label: 'Modules', route: '/emm-module-list', action: 'list-modules', field: 'modules', paged: false},
         ],
     },
 ];

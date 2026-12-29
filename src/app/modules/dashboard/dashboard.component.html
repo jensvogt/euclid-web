@@ -17,8 +17,9 @@
                             @if (module.route) {
                                 <a [routerLink]="module.route" mat-list-item>{{ module.label }}</a>
                             } @else {
-                                <!-- No list view to open: EMM's own page has still to be written. Named
-                                     anyway, because its counters and its instances are worth reaching. -->
+                                <!-- A module listed here before it has a page of its own. None is in that
+                                     position today - EMM was the last, and has its registry now - so this
+                                     is the guard that keeps the next one from being a dead link. -->
                                 <a [routerLink]="'/metrics/' + module.target" mat-list-item
                                    matTooltip="No list view yet - this opens its monitoring instead">
                                     {{ module.label }}

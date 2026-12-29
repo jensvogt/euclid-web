@@ -158,6 +158,14 @@ export const routes: Routes = [
                 loadChildren: () => import('./modules/eds/eds.routes').then(m => m.edsRoutes),
             },
             //=========================================================================
+            // EMM - module registry
+            //=========================================================================
+            {
+                path: 'emm-module-list',
+                canActivate: [authGuard],
+                loadChildren: () => import('./modules/emm/emm.routes').then(m => m.emmRoutes),
+            },
+            //=========================================================================
             // Monitoring - one page, nine modules, because get-metrics is one action
             //=========================================================================
             {
