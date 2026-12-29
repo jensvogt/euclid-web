@@ -1,0 +1,317 @@
+<mat-card appearance="outlined" style="margin: 3px;">
+    <mat-card-header>
+        <button (click)="back()" aria-label="Back" mat-icon-button>
+            <mat-icon>arrow_back</mat-icon>
+        </button>
+        <span class="fill-remaining-space">Module &mdash; {{ name }}</span>
+        <button [matTooltipShowDelay]="1000" [routerLink]="['/emm-module-list']" aria-label="Modules" mat-icon-button
+                matTooltip="The whole module registry">
+            <mat-icon>
+                <span class="material-symbols-outlined">apps</span>
+            </mat-icon>
+        </button>
+        <button (click)="refresh()" [matTooltipShowDelay]="1000" aria-label="Refresh" mat-icon-button
+                matTooltip="Read the module again">
+            <mat-icon>refresh</mat-icon>
+        </button>
+        <button [matTooltipShowDelay]="1000" [routerLink]="['/metrics/emm']" aria-label="Monitoring" mat-icon-button
+                matTooltip="Monitoring of the EMM counters">
+            <mat-icon>
+                <span class="material-symbols-outlined">monitoring</span>
+            </mat-icon>
+        </button>
+    </mat-card-header>
+    <mat-card-content>
+        @if (module$ | async; as module) {
+            <mat-card appearance="outlined" class="section">
+                <mat-card-header>
+                    <span class="section-title">Properties</span>
+                    <!--
+                      What EMM will accept decides what is offered here, as on the list: start and stop
+                      for a core euclid module only, and nothing to restart or scale on a module that is
+                      stopped. A greyed-out button beats being refused after the click.
+                    -->
+                    <button (click)="toggleModule(module)"
+                            [disabled]="module.desiredStopped ? !canStart(module) : !canStop(module)"
+                            [matTooltipShowDelay]="1000"
+                            [matTooltip]="module.desiredStopped
+                                ? 'Ask the manager to run it again'
+                                : 'Ask the manager to keep it stopped'"
+                            aria-label="Start or stop" mat-icon-button>
+                        <mat-icon>{{ module.desiredStopped ? 'play_arrow' : 'stop' }}</mat-icon>
+                    </button>
+                    <button [matMenuTriggerFor]="modulemenu" [matTooltipShowDelay]="1000" aria-label="Module menu"
+                            mat-icon-button matTooltip="More...">
+                        <mat-icon>more_vert</mat-icon>
+                    </button>
+                    <mat-menu #modulemenu="matMenu" xPosition="before">
+                        <button (click)="restartModule(module)" [disabled]="!canRestart(module)" mat-menu-item
+                                matTooltip="Cycle every instance, one per reconcile tick">
+                            <mat-icon>restart_alt</mat-icon>
+                            <span>Restart instances</span>
+                        </button>
+                        <button (click)="scaleModule(module)" [disabled]="module.desiredStopped" mat-menu-item
+                                matTooltip="The floor and the ceiling the autoscaler works between">
+                            <mat-icon>height</mat-icon>
+                            <span>Scale pool</span>
+                        </button>
+                        <button (click)="setThreads(module)" mat-menu-item
+                                matTooltip="Worker threads each instance runs with. Reaches an instance when it is next started.">
+                            <mat-icon>linear_scale</mat-icon>
+                            <span>Worker threads</span>
+                        </button>
+                        <mat-divider/>
+                        <button (click)="setLogLevel(module)" mat-menu-item
+                                matTooltip="Applied to the module's log channel without a restart">
+                            <mat-icon>tune</mat-icon>
+                            <span>Set log level</span>
+                        </button>
+                        <button (click)="resetLogLevel(module)" [disabled]="!module.logLevel" mat-menu-item
+                                matTooltip="Follow the installation's logging configuration again">
+                            <mat-icon>settings_backup_restore</mat-icon>
+                            <span>Reset log level</span>
+                        </button>
+                    </mat-menu>
+                </mat-card-header>
+                <mat-card-content>
+
+                    <!-- The registry page lists euclid's own modules only, so this is reached by a typed
+                         address rather than by a link. Said plainly rather than refused: the figures below
+                         are right, and the page it belongs on is named. -->
+                    @if (!module.core) {
+                        <p class="warning">
+                            Run by the manager, but not one of euclid's own modules: this is an application pool
+                            or a transfer server, and belongs on the EAP applications or ETS servers page. Its
+                            desired state is EAP's or ETS's, so starting and stopping it here is refused &mdash;
+                            restarting, scaling and the thread count are not.
+                        </p>
+                    }
+                    @if (unwell(module)) {
+                        <p class="warning">
+                            {{ stateTooltip(module) || 'Nothing is up, and nothing asked for it to be down.' }}
+                            The instances below are what the manager has on record, which is how a pool that
+                            crashed is told from one that was never started.
+                        </p>
+                    }
+
+                    <div class="properties">
+
+                        <span class="property"
+                              matTooltip="The name the manager runs it under, and what every EMM action takes">
+                            Module
+                        </span>
+                        <span class="value">
+                            <span [matTooltipShowDelay]="1000" [matTooltip]="module.name"
+                                  class="text">{{ module.name }}</span>
+                            <button [cdkCopyToClipboard]="module.name" [matTooltipShowDelay]="1000" aria-label="Copy"
+                                    mat-icon-button matTooltip="Copy the module name to the clipboard">
+                                <mat-icon class="inline-icon">content_copy</mat-icon>
+                            </button>
+                        </span>
+
+                        <span class="property"
+                              matTooltip="What the pool is doing, judged against what it is meant to be doing">
+                            State
+                        </span>
+                        <span class="value">
+                            <span [class.unfinished]="unwell(module)" [matTooltipShowDelay]="1000"
+                                  [matTooltip]="stateTooltip(module)" class="text">{{ module.state }}</span>
+                        </span>
+
+                        <span class="property" matTooltip="Instances up, against the ceiling the autoscaler may grow to">
+                            Instances
+                        </span>
+                        <span class="value"><span class="text">{{ instanceText(module) }}</span></span>
+
+                        <span class="property" matTooltip="What the manager keeps running, even idle">
+                            Min instances
+                        </span>
+                        <span class="value">
+                            <span class="text">{{ limitText(module.minInstances, module.desiredMinInstances) }}</span>
+                        </span>
+
+                        <span class="property" matTooltip="As far as the autoscaler may grow the pool">
+                            Max instances
+                        </span>
+                        <span class="value">
+                            <span class="text">{{ limitText(module.maxInstances, module.desiredMaxInstances) }}</span>
+                        </span>
+
+                        <span class="property"
+                              matTooltip="Worker threads each instance runs with, and where that count comes from. A thread count is fixed when a process starts.">
+                            Worker threads
+                        </span>
+                        <span class="value">
+                            <span class="text">{{ threadText(module) }}</span>
+                        </span>
+
+                        <span class="property"
+                              matTooltip="Whether the manager starts an instance again when its process exits">
+                            Auto-restart
+                        </span>
+                        <span class="value">
+                            <span class="text">
+                                {{ module.autoRestart ? 'yes, up to ' + module.maxRestarts + ' times' : 'no' }}
+                            </span>
+                        </span>
+
+                        <span class="property" matTooltip="The euclid.modules entry - whether the manager has it switched on at all">
+                            Enabled
+                        </span>
+                        <span class="value">
+                            <span [class.unfinished]="!module.active" class="text">{{ module.active ? 'yes' : 'no' }}</span>
+                        </span>
+
+                        <span class="property" matTooltip="Whether somebody asked for it to stay stopped">
+                            Stopped through EMM
+                        </span>
+                        <span class="value"><span class="text">{{ module.desiredStopped ? 'yes' : 'no' }}</span></span>
+
+                        <span class="property"
+                              matTooltip="Whether this is one of euclid's own modules, as against an application pool or a transfer server">
+                            Core module
+                        </span>
+                        <span class="value"><span class="text">{{ module.core ? 'yes' : 'no' }}</span></span>
+
+                        <span class="property"
+                              matTooltip="The level this module logs at, where somebody has set one over the installation's configuration">
+                            Log level
+                        </span>
+                        <span class="value"><span class="text">{{ logLevelText(module) }}</span></span>
+
+                        <span class="property" matTooltip="When the pool was last started">Last started</span>
+                        <span class="value">
+                            <span class="text">{{ module.lastStartTime ? dateConversion(module.lastStartTime) : 'never' }}</span>
+                        </span>
+
+                        <span class="property" matTooltip="When the module was registered with the manager">Created</span>
+                        <span class="value"><span class="text">{{ dateConversion(module.created) }}</span></span>
+
+                        <span class="property" matTooltip="When the module's definition last changed">Modified</span>
+                        <span class="value"><span class="text">{{ dateConversion(module.modified) }}</span></span>
+
+                        <span class="property" matTooltip="What the manager starts">Executable</span>
+                        <span class="value">
+                            <span [matTooltipShowDelay]="1000" [matTooltip]="module.executable"
+                                  class="text">{{ module.executable || '-' }}</span>
+                            <button [cdkCopyToClipboard]="module.executable" [matTooltipShowDelay]="1000"
+                                    aria-label="Copy" mat-icon-button
+                                    matTooltip="Copy the executable path to the clipboard">
+                                <mat-icon class="inline-icon">content_copy</mat-icon>
+                            </button>
+                        </span>
+
+                        <span class="property" matTooltip="Where the gateway reaches this module">Socket</span>
+                        <span class="value">
+                            <span [matTooltipShowDelay]="1000" [matTooltip]="module.socketPath"
+                                  class="text">{{ module.socketPath || '-' }}</span>
+                            <button [cdkCopyToClipboard]="module.socketPath" [matTooltipShowDelay]="1000"
+                                    aria-label="Copy" mat-icon-button matTooltip="Copy the socket path to the clipboard">
+                                <mat-icon class="inline-icon">content_copy</mat-icon>
+                            </button>
+                        </span>
+                    </div>
+                </mat-card-content>
+            </mat-card>
+
+            <mat-card appearance="outlined" class="section">
+                <mat-card-header>
+                    <span class="section-title">Instances ({{ module.instances.length }})</span>
+                </mat-card-header>
+                <mat-card-content>
+                    <p class="note">
+                        The processes euclid-mgr has for this module. One that is not running is still a member of
+                        the pool until the manager clears it &mdash; which is how a crash, an OOM kill and a stop
+                        are told apart. <em>Load</em> is what the instance says about itself through
+                        <code>reportLoad</code>, and the whole of what the autoscaler acts on: the manager cannot
+                        observe it, so "not reported" is an answer rather than a gap.
+                    </p>
+                    <table [dataSource]="module.instances" class="mat-elevation-z8 euclid-table sized-to-content"
+                           mat-table>
+                        <ng-container matColumnDef="instanceId">
+                            <th *matHeaderCellDef mat-header-cell matTooltip="The slot, which outlives the processes in it">
+                                Instance
+                            </th>
+                            <td *matCellDef="let instance" mat-cell>
+                                <div class="with-icon">
+                                    <span class="ern">{{ instance.instanceId }}</span>
+                                    <button [cdkCopyToClipboard]="instance.instanceId" [matTooltipShowDelay]="1000"
+                                            aria-label="Copy" mat-icon-button
+                                            matTooltip="Copy the instance ID to the clipboard">
+                                        <mat-icon class="copy-icon">content_copy</mat-icon>
+                                    </button>
+                                </div>
+                            </td>
+                        </ng-container>
+                        <ng-container matColumnDef="pid">
+                            <th *matHeaderCellDef mat-header-cell matTooltip="The process, as the host knows it">PID</th>
+                            <td *matCellDef="let instance" mat-cell>{{ instance.pid > 0 ? instance.pid : '-' }}</td>
+                        </ng-container>
+                        <ng-container matColumnDef="host">
+                            <th *matHeaderCellDef mat-header-cell
+                                matTooltip="Which machine that pid is on. Empty on a single-host installation, where it says nothing new.">
+                                Host
+                            </th>
+                            <td *matCellDef="let instance" mat-cell>{{ instance.host || 'this host' }}</td>
+                        </ng-container>
+                        <ng-container matColumnDef="state">
+                            <th *matHeaderCellDef mat-header-cell
+                                matTooltip="RUNNING, STOPPED, CRASHED, OOM_KILLED and the rest. OOM_KILLED is the kernel ending it for memory, which a restart does not fix.">
+                                State
+                            </th>
+                            <td *matCellDef="let instance" mat-cell>
+                                <span [class.unfinished]="unwellInstance(instance)">{{ instance.state }}</span>
+                            </td>
+                        </ng-container>
+                        <ng-container matColumnDef="httpPort">
+                            <th *matHeaderCellDef mat-header-cell
+                                matTooltip="The listener this instance was given, for a module that has one">Port
+                            </th>
+                            <td *matCellDef="let instance" mat-cell>{{ portText(instance) }}</td>
+                        </ng-container>
+                        <ng-container matColumnDef="restartCount">
+                            <th *matHeaderCellDef mat-header-cell
+                                matTooltip="How often the manager has started this slot again">Restarts
+                            </th>
+                            <td *matCellDef="let instance" mat-cell>
+                                <span [class.unfinished]="instance.restartCount > 0">{{ instance.restartCount }}</span>
+                            </td>
+                        </ng-container>
+                        <ng-container matColumnDef="load">
+                            <th *matHeaderCellDef mat-header-cell
+                                matTooltip="How loaded the instance says it is and how much work it says is waiting. Never reported is not the same as nothing to do.">
+                                Load
+                            </th>
+                            <td *matCellDef="let instance" mat-cell [matTooltip]="backgroundText(instance)">
+                                {{ loadText(instance) }}
+                            </td>
+                        </ng-container>
+                        <ng-container matColumnDef="started">
+                            <th *matHeaderCellDef mat-header-cell
+                                matTooltip="When the process now in the slot started, which is what uptime is counted from">
+                                Started
+                            </th>
+                            <td *matCellDef="let instance" mat-cell>{{ startedText(instance) }}</td>
+                        </ng-container>
+                        <tr *matHeaderRowDef="instanceColumns" mat-header-row></tr>
+                        <tr *matRowDef="let row; columns: instanceColumns;" mat-row></tr>
+                        <tr *matNoDataRow class="mat-row">
+                            <td [attr.colspan]="instanceColumns.length" class="mat-cell">
+                                @if (module.desiredStopped) {
+                                    Stopped on purpose, so the manager holds no processes for it.
+                                } @else if (!module.active) {
+                                    Switched off in the manager's configuration, so nothing is meant to run.
+                                } @else {
+                                    The manager has no instances on record for this module.
+                                }
+                            </td>
+                        </tr>
+                    </table>
+                </mat-card-content>
+            </mat-card>
+        } @else {
+            <p class="nothing">{{ (error$ | async) ?? 'Reading the module...' }}</p>
+        }
+        <footer-component [lastUpdate]="lastUpdate"/>
+    </mat-card-content>
+</mat-card>

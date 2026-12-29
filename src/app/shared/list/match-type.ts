@@ -35,3 +35,36 @@ export interface ListSearch {
     unsetPrefix(): void;
     setMatchType(type: MatchType): void;
 }
+
+/**
+ * The same match, made here instead of at the server.
+ *
+ * For the handful of list actions that take no search text at all - EMM's `list-modules` is one - where
+ * the whole listing arrives in one answer and the search box has to be honoured by the client or not at
+ * all. Case is ignored, as the server ignores it.
+ *
+ * Literal for every type but `regex`, which is what the server does too: it quotes the text before it
+ * reaches the database, so a search for `a.b` must not also find `aXb`. A regex that does not compile
+ * matches nothing - the box is being typed into, and half an expression is not a reason to throw.
+ */
+export function matchesLocally(value: string, wanted: string, type: MatchType | string): boolean {
+    const text = value.toLowerCase();
+    const search = wanted.trim().toLowerCase();
+    if (search.length === 0) {
+        return true;
+    }
+    switch (type) {
+        case 'endsWith':
+            return text.endsWith(search);
+        case 'contains':
+            return text.includes(search);
+        case 'regex':
+            try {
+                return new RegExp(wanted.trim(), 'i').test(value);
+            } catch {
+                return false;
+            }
+        default:
+            return text.startsWith(search);
+    }
+}
