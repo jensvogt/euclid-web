@@ -20,8 +20,9 @@ import {autoReloadPeriod} from '../../../shared/list/euclid-list.component';
 import {EuclidResourceComponent} from '../../../shared/resource/euclid-resource.component';
 import {EuclidSessionService} from '../../../services/euclid-session.service';
 import {EamGrantsComponent} from '../grants/eam-grants.component';
+import {changeEmailTitle, emailFields} from '../email/change-email';
 import {passwordFields, withMatchingPassword} from '../password/change-password';
-import {EamService} from '../service/eam.service';
+import {awaitsVerification, EamService} from '../service/eam.service';
 import {eamUserDetailsActions, eamUserDetailsSelectors} from './state/eam-user-details.state';
 import {textOf} from '../../../shared/resource-add/resource-add.component';
 
@@ -74,6 +75,9 @@ export class EamUserDetailsComponent extends EuclidResourceComponent implements 
 
     protected readonly dateConversion = dateConversion;
 
+    /** Whether this user has still to verify their address, which is what keeps them from logging in. */
+    protected readonly awaitsVerification = awaitsVerification;
+
     private readonly store = inject(Store);
     private readonly route = inject(ActivatedRoute);
     private readonly eamService = inject(EamService);
@@ -123,6 +127,23 @@ export class EamUserDetailsComponent extends EuclidResourceComponent implements 
                 : this.eamService.resetPassword(user.userId, password)),
             own ? 'Password changed' : 'Password reset',
             own ? 'Change' : 'Reset',
+        );
+    }
+
+    /**
+     * Changes the address euclid writes to for this user. Administrator only.
+     *
+     * The remedy for an address mistyped when the user was registered: on an installation that verifies
+     * addresses that user cannot finish their first login, because the code goes somewhere they cannot
+     * read it, and the next login after this sends one to the new address.
+     */
+    changeEmail(user: User): void {
+        this.addThen(
+            changeEmailTitle(user.userId),
+            emailFields(user.email),
+            values => this.eamService.changeEmail(user.userId, textOf(values['email'])),
+            'Email address changed',
+            'Change',
         );
     }
 

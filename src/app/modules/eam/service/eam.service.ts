@@ -39,6 +39,23 @@ export interface MyAccounts {
  */
 export type {RegistrationCode};
 
+/**
+ * Whether this user has still to verify their address, which is what keeps them from logging in.
+ *
+ * `=== false` rather than `!user.emailVerified`, although euclid-ndk 0.29 declares the field as a plain
+ * `boolean`: that type describes what the SDK's own parser produces, and this UI never runs that parser -
+ * it reads the server's answer as it arrives. A server older than the field sends nothing, which arrives
+ * as `undefined` whatever the type says, and `!undefined` would report every user of such an installation
+ * as waiting on a code that nothing is going to ask them for. Absent means verified, exactly as the SDK's
+ * fallback and the server's own `kJsonDefaults` have it.
+ *
+ * Read off a listing or `get-user`, never off what `register` answers with: that response is built field
+ * by field and leaves this one out, so it comes back true even for a user created unverified.
+ */
+export function awaitsVerification(user: User): boolean {
+    return user.emailVerified === false;
+}
+
 @Injectable({providedIn: 'root'})
 export class EamService {
 
@@ -98,6 +115,22 @@ export class EamService {
      */
     sendRegistrationCode(userId: string, email: string): Observable<RegistrationCode> {
         return this.http.call<RegistrationCode>(TARGET, 'send-registration-code', {userId: userId, email: email});
+    }
+
+    /**
+     * Changes the address euclid writes to for one user. Administrator only.
+     *
+     * The remedy for an address that was mistyped when the user was registered, which on an installation
+     * that verifies addresses is otherwise a dead end: the code goes to an address its owner cannot read,
+     * so nobody can finish that first login. Changing it sends the next one's code to the new address.
+     *
+     * Not a re-verification: a user who has already verified an address stays verified when it is
+     * changed, and is not asked for a code again. What the server refuses is the address the user
+     * already has (400), one that is not an address at all (400), and one another user holds (409, which
+     * names them) - so its sentence is what the snackbar should show.
+     */
+    changeEmail(userId: string, email: string): Observable<unknown> {
+        return this.http.call(TARGET, 'change-email', {userId: userId, email: email});
     }
 
     deleteUser(userId: string): Observable<unknown> {
