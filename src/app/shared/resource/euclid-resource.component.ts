@@ -117,6 +117,10 @@ export abstract class EuclidResourceComponent {
      * `confirm` is what the button that does it says, and is worth giving whenever the action is not a
      * creation: the dialog says "Create" otherwise, which is the wrong word for renaming something or
      * changing a value it already has.
+     *
+     * `message` may be made from what the server answered, as {@link run} allows: an action whose answer
+     * carries something the user needs - how long a code is good for, say - has nothing to say that a
+     * fixed sentence could.
      */
     /**
      * Asks for the same fields {@link addThen} does, and hands them back rather than sending anything.
@@ -150,7 +154,7 @@ export abstract class EuclidResourceComponent {
         title: string,
         fields: ResourceField[],
         create: (values: Record<string, FieldValue>) => Observable<unknown>,
-        message: string,
+        message: string | ((result: unknown) => string),
         confirm?: string,
         done?: () => void,
     ): void {

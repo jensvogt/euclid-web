@@ -37,6 +37,13 @@ Then sign in with a euclid user. The login is `eam:login`, one of the gateway's 
 namespace field on the form is the scope everything afterwards is read under - empty being the account root,
 which is a scope like any other rather than "all of them".
 
+On an installation that verifies email addresses (`euclid.modules.eam.email-verification`), a user's first
+login asks for the code euclid emailed them: the card shows that field only when the server has asked for it,
+since whether an installation verifies addresses is not something a login card can know before trying. "Send a
+new code" is the same login without a code, which is how another is asked for when nobody is signed in yet. On
+the users page, "Send registration code" verifies an address before the user exists, and "Create user" takes
+the code it emails.
+
 ## How it talks to euclid
 
 There is no backend of its own. The browser speaks euclid's wire protocol directly: one POST to the gateway

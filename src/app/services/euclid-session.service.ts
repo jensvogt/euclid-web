@@ -1,8 +1,9 @@
 import {Injectable} from '@angular/core';
-import {HttpClient, HttpHeaders} from '@angular/common/http';
-import {BehaviorSubject, map, Observable} from 'rxjs';
+import {HttpClient, HttpErrorResponse, HttpHeaders} from '@angular/common/http';
+import {BehaviorSubject, catchError, map, Observable, throwError} from 'rxjs';
 
 import {environment} from '../../environments/environment';
+import {euclidError} from './euclid-error';
 
 /**
  * What a euclid login produces, in the shape this UI keeps it.
@@ -110,16 +111,33 @@ export class EuclidSessionService {
      * `eam:login` is one of the gateway's public actions, so this is the one call that goes out with no
      * credentials on it. The server resolves the user by ID first and only falls back to the email, so
      * exactly one of the two identifies the account - sending both would silently ignore the email.
+     *
+     * `verificationCode` is the code emailed to a user registered on an installation that verifies email
+     * addresses, and is wanted on their first login only. Logging in without one has a code sent and is
+     * refused with 428, which is how another is asked for: nobody is signed in yet to ask any other way.
+     * See {@link import("../modules/login/login.component.js").LoginComponent}, which is what reads the
+     * four statuses this can be refused with.
+     *
+     * Refusals are turned into a {@link EuclidError} rather than left as Angular's own: the status is
+     * what the card decides by, and the server's sentence is the only thing that says which of several
+     * things went wrong. The rest of this UI gets that from the HTTP service, which this call does not
+     * go through.
      */
-    login(userId: string, password: string, email = ''): Observable<EuclidSession> {
+    login(userId: string, password: string, email = '', verificationCode = ''): Observable<EuclidSession> {
         const headers = new HttpHeaders({
             'Content-Type': 'application/json',
             'x-euclid-target': 'eam',
             'x-euclid-action': 'login',
         });
-        const body = {userId: userId, password: password, email: userId ? '' : email};
+        const body = {
+            userId: userId,
+            password: password,
+            email: userId ? '' : email,
+            verificationCode: verificationCode,
+        };
 
         return this.http.post<LoginResponse>(this.url, body, {headers: headers}).pipe(
+            catchError((error: HttpErrorResponse) => throwError(() => euclidError('eam', 'login', error))),
             map((response: LoginResponse) => {
                 const session: EuclidSession = {
                     token: response.token ?? '',

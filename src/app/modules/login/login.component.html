@@ -14,6 +14,19 @@
                     <input (keyup.enter)="login()" [(ngModel)]="password" aria-label="Password" autocomplete="current-password" matInput
                            name="password" type="password">
                 </mat-form-field>
+                <!--
+                  Only once the server has asked for it. Whether an installation verifies email
+                  addresses is a setting of its own, so a card cannot know before trying - and a field
+                  shown to everybody would be one almost nobody has anything to put in.
+                -->
+                @if (codeNeeded) {
+                    <mat-form-field class="field">
+                        <mat-label>Verification code</mat-label>
+                        <input (keyup.enter)="login()" [(ngModel)]="verificationCode" aria-label="Verification code"
+                               autocomplete="one-time-code" inputmode="numeric" matInput name="verificationCode">
+                        <mat-hint>{{ codeHint }}</mat-hint>
+                    </mat-form-field>
+                }
             } @else {
                 <p class="identity">{{ session.session?.userId }}</p>
                 <!--
@@ -46,6 +59,9 @@
                     <mat-hint>{{ hint }}</mat-hint>
                 </mat-form-field>
             }
+            @if (note) {
+                <p class="note">{{ note }}</p>
+            }
             @if (error) {
                 <p class="error">{{ error }}</p>
             }
@@ -55,7 +71,10 @@
                 <mat-progress-spinner diameter="24" mode="indeterminate"/>
             }
             @if (!signedIn) {
-                <button (click)="login()" [disabled]="!valid || busy" mat-flat-button>Sign in</button>
+                @if (codeNeeded) {
+                    <button (click)="resend()" [disabled]="!valid || busy" mat-button>Send a new code</button>
+                }
+                <button (click)="login()" [disabled]="!ready || busy" mat-flat-button>Sign in</button>
             } @else {
                 <button (click)="proceed()" [disabled]="busy" mat-flat-button>Continue</button>
             }

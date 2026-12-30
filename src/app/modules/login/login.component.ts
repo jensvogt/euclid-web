@@ -11,6 +11,7 @@ import type {Account, Namespace} from 'euclid-ndk';
 
 import {environment} from '../../../environments/environment';
 import {EamService, MyAccounts} from '../eam/service/eam.service';
+import {EuclidError} from '../../services/euclid-error';
 import {EuclidSessionService} from '../../services/euclid-session.service';
 import {Page} from '../../services/euclid-http.service';
 
@@ -21,6 +22,32 @@ import {Page} from '../../services/euclid-http.service';
  * outgrown one. {@link LoginComponent.hint} says so when it happens rather than quietly showing a prefix.
  */
 const NAMESPACE_PAGE_SIZE = 500;
+
+/**
+ * What EAM answers a login with when the user's email address has still to be verified.
+ *
+ * Four statuses rather than one message, so a client can tell what to do next - see
+ * `docs/eam-email-verification.md` in euclid. They are answered only once the password has been found
+ * right, so none of them tells an outsider anything: a wrong password is a 401, as for anybody.
+ *
+ * - `CODE_REQUIRED` (428): a code is needed and none was given. One has just been emailed.
+ * - `CODE_WRONG` (422): that code is not the one that was sent, and another try is allowed.
+ * - `CODE_GONE` (410): expired, already used, or tried too often. Logging in without one sends another.
+ * - `CODE_NOT_SENT` (502): a code is needed, and the mail server would not take the email.
+ *
+ * euclid-ndk 0.28 exports the same five as `VERIFICATION_REQUIRED`, `VERIFICATION_WRONG_CODE`,
+ * `VERIFICATION_CODE_GONE`, `VERIFICATION_NOT_SENT` and `VERIFICATION_TOO_SOON` - the last being a code
+ * asked for again too soon, which only `send-registration-code` can be refused with. They are declared
+ * here rather than imported because that package is a type-only import in this UI: its runtime is Node's,
+ * and a value import would pull it into the bundle. The names are the same so the two read as one thing.
+ */
+const CODE_REQUIRED = 428;
+const CODE_WRONG = 422;
+const CODE_GONE = 410;
+const CODE_NOT_SENT = 502;
+
+/** How long a code is, as euclid-ndk's `VERIFICATION_CODE_DIGITS` says and the server generates it. */
+const CODE_DIGITS = 8;
 
 /**
  * The login, which is the only euclid call this UI makes with no credentials on it.
@@ -35,6 +62,13 @@ const NAMESPACE_PAGE_SIZE = 500;
  * choose from rather than names to remember and spell. The same two steps euclid-rui and euclid-amo
  * have, and the same order, because a namespace belongs to an account: the account settles first, and
  * the namespaces offered are that account's.
+ *
+ * **The verification code.** An installation may verify that a new user can read the address they were
+ * registered with, and then their first login takes a code emailed to them. The field for it appears
+ * only when the server has asked - see {@link CODE_REQUIRED} - because that is the only way to know: it
+ * is a setting of the installation's, and nothing a login card could read before trying. Asking for
+ * another is this same login without a code, which is why "Send a new code" is a second button here
+ * rather than a call of its own.
  */
 @Component({
     selector: 'login-component',
@@ -65,6 +99,15 @@ export class LoginComponent {
     password = '';
     endpoint = environment.euclidEndpoint;
 
+    /** The code emailed to a user whose address has still to be verified. Empty until one is asked for. */
+    verificationCode = '';
+
+    /** What the field says it wants, which is the length the server generates. */
+    readonly codeHint = `The ${CODE_DIGITS} digits euclid emailed to your address.`;
+
+    /** Whether the server has asked for that code, which is what puts the field on the card. */
+    codeNeeded = false;
+
     /** Whether the login has succeeded, and the scope is all that is left to settle. */
     signedIn = false;
 
@@ -89,6 +132,9 @@ export class LoginComponent {
     busy = false;
     error = '';
 
+    /** What is going on that is not a refusal - that a code has been sent, and what to do with it. */
+    note = '';
+
     /** What this browser was last scoped to, which preselects the pickers if they are still offered. */
     private remembered = '';
     private rememberedAccount = '';
@@ -103,6 +149,17 @@ export class LoginComponent {
 
     get valid(): boolean {
         return this.userId.trim().length > 0 && this.password.length > 0;
+    }
+
+    /**
+     * Whether there is enough to send.
+     *
+     * The code counts once it has been asked for: sending the same login without it would only have
+     * another code emailed, which is what the second button is for and not what this one should do by
+     * accident.
+     */
+    get ready(): boolean {
+        return this.valid && (!this.codeNeeded || this.verificationCode.trim().length > 0);
     }
 
     /**
@@ -131,11 +188,32 @@ export class LoginComponent {
     }
 
     login(): void {
+        if (!this.ready || this.busy) {
+            return;
+        }
+        this.submit(this.codeNeeded ? this.verificationCode.trim() : '');
+    }
+
+    /**
+     * Has another code emailed, by logging in without one.
+     *
+     * There is no action for it: nobody is signed in yet, so the login itself is how one is asked for.
+     * The code that was sent before stops working as soon as this one is made - a code is good for one
+     * user, one address and one use - unless the last was sent within `resend-interval`, in which case
+     * the server keeps it and the email does not arrive again.
+     */
+    resend(): void {
         if (!this.valid || this.busy) {
             return;
         }
+        this.verificationCode = '';
+        this.submit('');
+    }
+
+    private submit(verificationCode: string): void {
         this.busy = true;
         this.error = '';
+        this.note = '';
 
         // The session starts at the account root whatever the last one was scoped to, because the namespace
         // is chosen below rather than here. Listing the namespaces under a scope that may since have been
@@ -144,18 +222,54 @@ export class LoginComponent {
         this.rememberedAccount = this.session.rememberedAccount;
         localStorage.setItem('namespace', '');
 
-        this.session.login(this.userId.trim(), this.password).subscribe({
+        this.session.login(this.userId.trim(), this.password, '', verificationCode).subscribe({
             next: () => {
                 this.signedIn = true;
                 this.loadAccounts();
             },
             error: (error: Error) => {
                 this.busy = false;
-                // The server's own sentence, which is the only thing that distinguishes a wrong password from
-                // a gateway that is not running behind the proxy.
-                this.error = error.message;
+                this.refused(error);
             },
         });
+    }
+
+    /**
+     * What a refused login leaves on the card.
+     *
+     * The four verification statuses are told apart because each has a different next step, and the
+     * server's own sentence names the field a client sends rather than anything a user would act on.
+     * Everything else keeps that sentence: it is the only thing that distinguishes a wrong password from
+     * a gateway that is not running behind the proxy.
+     */
+    private refused(error: Error): void {
+        const status = error instanceof EuclidError ? error.status : 0;
+        switch (status) {
+            case CODE_REQUIRED:
+                this.codeNeeded = true;
+                this.verificationCode = '';
+                this.note = 'Your email address has to be verified. A code was emailed to it - enter it to finish'
+                    + ' signing in. It is good for a few minutes.';
+                return;
+            case CODE_WRONG:
+                this.codeNeeded = true;
+                this.verificationCode = '';
+                this.error = 'That is not the code that was sent. Check the email again, or have a new one sent.';
+                return;
+            case CODE_GONE:
+                this.codeNeeded = true;
+                this.verificationCode = '';
+                this.error = 'That code has expired, has been used, or was tried too often. Have a new one sent.';
+                return;
+            case CODE_NOT_SENT:
+                // Nothing the user can do: the address is unverified and euclid cannot email the code.
+                this.codeNeeded = false;
+                this.error = 'Your email address has to be verified, and euclid could not send the code.'
+                    + ' Ask an administrator to check the mail server.';
+                return;
+            default:
+                this.error = error.message;
+        }
     }
 
     /**
