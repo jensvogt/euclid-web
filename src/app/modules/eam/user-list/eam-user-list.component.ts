@@ -7,7 +7,7 @@ import {EuclidListComponent} from '../../../shared/list/euclid-list.component';
 import {EUCLID_LIST_IMPORTS} from '../../../shared/list/list-imports';
 import {ListFeature} from '../../../shared/list/list-feature';
 import {passwordFields, withMatchingPassword} from '../password/change-password';
-import {EamService} from '../service/eam.service';
+import {EamService, RegistrationCode} from '../service/eam.service';
 import {eamUserListFeature} from './state/eam-user-list.state';
 import {textOf} from '../../../shared/resource-add/resource-add.component';
 
@@ -37,7 +37,15 @@ export class EamUserListComponent extends EuclidListComponent<User> {
         super();
     }
 
-    /** The account and region default to the session's own, which is what the server does with them too. */
+    /**
+     * The account and region default to the session's own, which is what the server does with them too.
+     *
+     * The verification code is for an installation that verifies email addresses, and is optional even
+     * there - which is why the field says what leaving it empty means rather than being hidden. The code
+     * is emailed to the user, so an administrator creating somebody usually does not have one; without
+     * it that user is asked for a code on their first login instead. "Send registration code" in the
+     * menu is how to get one in advance, for an address an administrator can read.
+     */
     createUser(): void {
         this.addThen(
             'Create user',
@@ -46,14 +54,61 @@ export class EamUserListComponent extends EuclidListComponent<User> {
                 {name: 'password', label: 'Password', type: 'password', required: true},
                 {name: 'email', label: 'Email'},
                 {name: 'isAdmin', label: 'Administrator', type: 'boolean'},
+                {
+                    name: 'verificationCode',
+                    label: 'Verification code',
+                    hint: 'Only if this address was verified in advance with "Send registration code". Leave it'
+                        + ' empty and, on an installation that verifies addresses, the user is asked for a code'
+                        + ' on their first login.',
+                },
             ],
             values => this.eamService.register(
                 textOf(values['userId']),
                 textOf(values['password']),
                 textOf(values['email']),
                 Boolean(values['isAdmin']),
+                textOf(values['verificationCode']),
             ),
             'User created',
+        );
+    }
+
+    /**
+     * Emails a verification code for an address that is about to be registered.
+     *
+     * Before the user, not after: the code this sends is the one "Create user" takes, and a user created
+     * with it is never asked for another. For the ordinary way round - the user entering a code on their
+     * first login - nothing has to be done here at all.
+     *
+     * Nothing in the list changes, so it is not read again. What the answer carries is how long the code
+     * is good for, which is the one thing worth saying back: whoever sends it has to get it to the user
+     * before it expires.
+     */
+    sendRegistrationCode(): void {
+        this.addThen(
+            'Send registration code',
+            [
+                {
+                    name: 'userId',
+                    label: 'User ID',
+                    required: true,
+                    hint: 'The ID this user will be created with. A code belongs to one user ID and one address.',
+                },
+                {
+                    name: 'email',
+                    label: 'Email',
+                    required: true,
+                    hint: 'Exactly as "Create user" will be given it.',
+                },
+            ],
+            values => this.eamService.sendRegistrationCode(textOf(values['userId']), textOf(values['email'])),
+            (result: unknown) => {
+                const sent = result as RegistrationCode;
+                return `Code sent to ${sent.email}, good for ${Math.round((sent.expiresIn || 0) / 60)} minutes`;
+            },
+            'Send',
+            // Nobody was created, so there is nothing new to read.
+            () => undefined,
         );
     }
 

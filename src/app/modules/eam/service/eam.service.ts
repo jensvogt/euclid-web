@@ -1,6 +1,6 @@
 import {Injectable} from '@angular/core';
 import {map, Observable, tap} from 'rxjs';
-import type {Account, AccessKey, Grant, Namespace, Role, User, UserGroup} from 'euclid-ndk';
+import type {Account, AccessKey, Grant, Namespace, RegistrationCode, Role, User, UserGroup} from 'euclid-ndk';
 
 import {EuclidHttpService, ListQuery, listPayload, Page} from '../../../services/euclid-http.service';
 import {EuclidSessionService} from '../../../services/euclid-session.service';
@@ -29,6 +29,16 @@ export interface MyAccounts {
     homeAccountId: string;
 }
 
+
+/**
+ * What `send-registration-code` answers: the address and how long the code is good for, never the code.
+ *
+ * euclid-ndk's own shape, re-exported so a page takes it from the module service as it takes every other
+ * EAM type - `expiresIn` is seconds from when the answer was sent rather than an instant, because it is
+ * `euclid.modules.eam.email-verification.code-ttl` rather than a deadline computed per code.
+ */
+export type {RegistrationCode};
+
 @Injectable({providedIn: 'root'})
 export class EamService {
 
@@ -48,8 +58,18 @@ export class EamService {
         );
     }
 
-    /** Creates a user. The account and region default to the session's own, as euclid-ndk's `register` does. */
-    register(userId: string, password: string, email = '', isAdmin = false): Observable<unknown> {
+    /**
+     * Creates a user. The account and region default to the session's own, as euclid-ndk's `register` does.
+     *
+     * `verificationCode` is for an installation that verifies email addresses, and is optional even
+     * there: a code is emailed to the user, so an administrator registering somebody rarely has one. The
+     * user is then asked for a code on their first login instead - see {@link sendRegistrationCode} for
+     * the other way round, which is having the address verified before the user exists.
+     *
+     * The server refuses a wrong code with 422 and a spent one with 410, and its sentence says which, so
+     * nothing here has to tell them apart.
+     */
+    register(userId: string, password: string, email = '', isAdmin = false, verificationCode = ''): Observable<unknown> {
         const session = this.session.session;
         return this.http.call(TARGET, 'register', {
             userId: userId,
@@ -58,7 +78,26 @@ export class EamService {
             accountId: session?.accountId ?? '',
             region: session?.region ?? '',
             isAdmin: isAdmin,
+            verificationCode: verificationCode,
         });
+    }
+
+    /**
+     * Emails a verification code for an address that is about to be registered. Administrator only.
+     *
+     * For having an address verified *before* there is a user: the code this sends is what
+     * {@link register} takes, and a user registered with one is never asked for another. Without it the
+     * user is asked on their first login, which is the ordinary way round - so this is for registering
+     * somebody whose code an administrator can get at.
+     *
+     * Administrator-only at the server, as registering is: without that it would let anybody have euclid
+     * send email to anybody. It is refused for an installation that does not verify addresses at all
+     * (400), for a user that already exists (409), for a code sent within `resend-interval` and still
+     * good (`VERIFICATION_TOO_SOON`, 429), and when the mail server would not take it
+     * (`VERIFICATION_NOT_SENT`, 502) - each with its own sentence, which is what reaches the snackbar.
+     */
+    sendRegistrationCode(userId: string, email: string): Observable<RegistrationCode> {
+        return this.http.call<RegistrationCode>(TARGET, 'send-registration-code', {userId: userId, email: email});
     }
 
     deleteUser(userId: string): Observable<unknown> {
