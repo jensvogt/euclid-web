@@ -6,8 +6,9 @@ import {EuclidSessionService} from '../../../services/euclid-session.service';
 import {EuclidListComponent} from '../../../shared/list/euclid-list.component';
 import {EUCLID_LIST_IMPORTS} from '../../../shared/list/list-imports';
 import {ListFeature} from '../../../shared/list/list-feature';
+import {changeEmailTitle, emailFields} from '../email/change-email';
 import {passwordFields, withMatchingPassword} from '../password/change-password';
-import {EamService, RegistrationCode} from '../service/eam.service';
+import {awaitsVerification, EamService, RegistrationCode} from '../service/eam.service';
 import {eamUserListFeature} from './state/eam-user-list.state';
 import {textOf} from '../../../shared/resource-add/resource-add.component';
 
@@ -29,6 +30,15 @@ export class EamUserListComponent extends EuclidListComponent<User> {
     override readonly columns = ['userId', 'email', 'accountId', 'created', 'actions'];
 
     protected readonly dateConversion = dateConversion;
+
+    /**
+     * Whether a row's user has still to verify their address - the one state that keeps them out.
+     *
+     * Shown in the email cell rather than as a column of its own: it is a fact about that address, and
+     * the address is what has to change when the answer is "no because it was mistyped". A sortable
+     * column would also promise an order `list-users` does not sort by.
+     */
+    protected readonly awaitsVerification = awaitsVerification;
 
     /** Who is logged in, which is what says whether a row is the user's own. */
     private readonly session = inject(EuclidSessionService);
@@ -130,6 +140,22 @@ export class EamUserListComponent extends EuclidListComponent<User> {
                 : this.eamService.resetPassword(user.userId, password)),
             own ? 'Password changed' : 'Password reset',
             own ? 'Change' : 'Reset',
+        );
+    }
+
+    /**
+     * Changes the address euclid writes to for this user. Administrator only.
+     *
+     * Here as well as on the details page because it is how a mistyped address is put right, and a
+     * mistyped address is noticed while reading the list - the column it is wrong in is right there.
+     */
+    changeEmail(user: User): void {
+        this.addThen(
+            changeEmailTitle(user.userId),
+            emailFields(user.email),
+            values => this.eamService.changeEmail(user.userId, textOf(values['email'])),
+            'Email address changed',
+            'Change',
         );
     }
 

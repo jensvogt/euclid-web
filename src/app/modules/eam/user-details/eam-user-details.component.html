@@ -28,6 +28,11 @@
                             <mat-icon>password</mat-icon>
                             <span>Change password</span>
                         </button>
+                        <button (click)="changeEmail(user)" mat-menu-item
+                                matTooltip="Where euclid writes to this user, and where a verification code is sent">
+                            <mat-icon>alternate_email</mat-icon>
+                            <span>Change email</span>
+                        </button>
                         <button (click)="addToGroup(user)" mat-menu-item>
                             <mat-icon>group_add</mat-icon>
                             <span>Add to a group</span>
@@ -40,6 +45,20 @@
                     </mat-menu>
                 </mat-card-header>
                 <mat-card-content>
+
+                    <!-- The one state that keeps a user out, and it is not self-evident from anything
+                         else on this page: their password is right and they still get nowhere. -->
+                    @if (awaitsVerification(user)) {
+                        <p class="warning">
+                            This user has still to verify their email address. Their password alone lets them in
+                            nowhere &mdash; no token, no access key, and HTTP Basic, FTP and SFTP refuse them too
+                            &mdash; until they finish a first login with the code euclid emailed to
+                            {{ user.email || 'their address' }}. Logging in without a code sends another, so an
+                            expired one is nothing to undo. If the address is wrong, change it and the next login
+                            sends a code to the new one.
+                        </p>
+                    }
+
                     <div class="properties">
 
                         <span class="property">User ID</span>
@@ -56,9 +75,29 @@
                             </button>
                         </span>
 
-                        <span class="property">Email</span>
+                        <span class="property" matTooltip="Where euclid writes to this user - a verification code among it">
+                            Email
+                        </span>
                         <span class="value">
                             <span [matTooltipShowDelay]="1000" [matTooltip]="user.email" class="text">{{ user.email || '-' }}</span>
+                            <button (click)="changeEmail(user)" [matTooltipShowDelay]="1000" aria-label="Change email"
+                                    mat-icon-button matTooltip="Change the address, which is how a mistyped one is put right">
+                                <mat-icon class="inline-icon">edit</mat-icon>
+                            </button>
+                        </span>
+
+                        <!--
+                          Absent means verified, which is what a server too old to send the field means by
+                          saying nothing: switching verification on does not make everybody who was already
+                          there look like they are waiting on a code.
+                        -->
+                        <span class="property"
+                              matTooltip="Whether this user has shown that they can read that address. Only a user registered on an installation that verifies addresses is ever unverified, and only until their first login.">
+                            Email verified
+                        </span>
+                        <span class="value">
+                            <span [class.unfinished]="awaitsVerification(user)"
+                                  class="text">{{ awaitsVerification(user) ? 'no, a code is waiting to be entered' : 'yes' }}</span>
                         </span>
 
                         <span class="property">Account</span>

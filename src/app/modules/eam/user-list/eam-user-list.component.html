@@ -85,7 +85,19 @@
                         <th *matHeaderCellDef mat-header-cell mat-sort-header
                             matTooltip="The email address, which can be logged in with in place of the ID">Email
                         </th>
-                        <td *matCellDef="let user" mat-cell>{{ user.email || '-' }}</td>
+                        <td *matCellDef="let user" mat-cell>
+                            <div class="with-icon">
+                                <span>{{ user.email || '-' }}</span>
+                                <!-- Only when it is still to be verified: the usual state is verified,
+                                     and a tick on every other row would say nothing. -->
+                                @if (awaitsVerification(user)) {
+                                    <mat-icon [matTooltipShowDelay]="1000" class="copy-icon"
+                                              matTooltip="This address has not been verified: the user has still to finish a first login with the code emailed to it. If the address is wrong, change it.">
+                                        mark_email_unread
+                                    </mat-icon>
+                                }
+                            </div>
+                        </td>
                     </ng-container>
                     <ng-container matColumnDef="accountId">
                         <th *matHeaderCellDef mat-header-cell mat-sort-header matTooltip="The account the user belongs to">
@@ -118,6 +130,11 @@
                                         matTooltip="Set a new password. The current one is required, whoever is asking.">
                                     <mat-icon>password</mat-icon>
                                     <span>Change password</span>
+                                </button>
+                                <button (click)="changeEmail(user)" mat-menu-item
+                                        matTooltip="Where euclid writes to this user, and where a verification code is sent">
+                                    <mat-icon>alternate_email</mat-icon>
+                                    <span>Change email</span>
                                 </button>
                                 <mat-divider/>
                                 <button (click)="deleteUser(user)" mat-menu-item>
