@@ -19,7 +19,7 @@ import {dateConversion} from '../../../shared/date-utils.component';
 import {FooterComponent} from '../../../shared/footer/footer.component';
 import {autoReloadPeriod} from '../../../shared/list/euclid-list.component';
 import {EuclidResourceComponent} from '../../../shared/resource/euclid-resource.component';
-import {EapService} from '../service/eap.service';
+import {EapService, namespaceText, nodeAddress} from '../service/eap.service';
 import {eapNodeDetailsActions, eapNodeDetailsSelectors} from './state/eap-node-details.state';
 
 /**
@@ -67,11 +67,37 @@ export class EapNodeDetailsComponent extends EuclidResourceComponent implements 
 
     readonly applicationColumns = ['applicationId', 'namespace', 'runtime', 'instances', 'running', 'actions'];
 
-    /** The node this page is about, by name - which is what every node action takes. */
-    name = '';
+    /**
+     * The node this page is about, as the route carries it.
+     *
+     * An identity (`region/accountId/namespace/name`) when the listing linked here, a bare name from a
+     * bookmark made before euclid sent one. `get-node` takes either, and refuses an ambiguous name
+     * with 409, so nothing has to be unpicked here.
+     */
+    address = '';
+
+    /**
+     * What the heading calls this node: the name the host registered itself under.
+     *
+     * The last segment of the identity, and the whole of a bare name - so the heading reads the same
+     * whichever of the two the route carried, and says nothing about a region or an account, which the
+     * properties below give a row each.
+     */
+    get nodeName(): string {
+        return this.address.slice(this.address.lastIndexOf('/') + 1);
+    }
 
     protected readonly dateConversion = dateConversion;
     protected readonly namespaceOf = namespaceOf;
+
+    /**
+     * Which namespace this node serves: a name, `all`, or a dash from a server that does not say.
+     *
+     * Not {@link namespaceOf}, which is what the applications below are read with. For a node an empty
+     * namespace means *every* namespace of its account rather than the account root, so the two
+     * questions have different answers and only one of them is "the namespace this thing is in".
+     */
+    protected readonly namespaceText = namespaceText;
 
     private readonly store = inject(Store);
     private readonly route = inject(ActivatedRoute);
@@ -80,7 +106,7 @@ export class EapNodeDetailsComponent extends EuclidResourceComponent implements 
     private updateSubscription: Subscription | undefined;
 
     ngOnInit(): void {
-        this.name = this.route.snapshot.paramMap.get('name') ?? '';
+        this.address = this.route.snapshot.paramMap.get('node') ?? '';
         this.node$ = this.store.select(eapNodeDetailsSelectors.selectNode);
         this.error$ = this.store.select(eapNodeDetailsSelectors.selectError);
         this.load();
@@ -92,11 +118,11 @@ export class EapNodeDetailsComponent extends EuclidResourceComponent implements 
     }
 
     override load(): void {
-        if (!this.name) {
+        if (!this.address) {
             return;
         }
         this.lastUpdate = new Date();
-        this.store.dispatch(eapNodeDetailsActions.load({name: this.name}));
+        this.store.dispatch(eapNodeDetailsActions.load({node: this.address}));
     }
 
     /** What the node is, in one word. The same three states the listing shows. */
@@ -135,7 +161,7 @@ export class EapNodeDetailsComponent extends EuclidResourceComponent implements 
      */
     toggleDrain(node: WorkerNodeDetails): void {
         if (node.drained) {
-            this.run(this.eapService.drainNode(node.name, false), 'Node back in service');
+            this.run(this.eapService.drainNode(nodeAddress(node), false), 'Node back in service');
             return;
         }
         this.confirmThen(
@@ -144,7 +170,7 @@ export class EapNodeDetailsComponent extends EuclidResourceComponent implements 
                 message: `Stop placing new instances on ${node.name}? The ${this.running(node)} now running keep running and leave as they are replaced elsewhere, so this empties the host rather than emptying it now.`,
                 confirm: 'Drain',
             },
-            this.eapService.drainNode(node.name, true),
+            this.eapService.drainNode(nodeAddress(node), true),
             'Node draining',
         );
     }
@@ -165,7 +191,7 @@ export class EapNodeDetailsComponent extends EuclidResourceComponent implements 
                     : `Forget ${node.name} and free its name for another host?`,
                 confirm: 'Deregister',
             },
-            this.eapService.deleteNode(node.name),
+            this.eapService.deleteNode(nodeAddress(node)),
             'Node deregistered',
             () => void this.router.navigate(['/eap-node-list']),
         );
