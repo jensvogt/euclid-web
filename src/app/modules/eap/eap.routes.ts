@@ -60,9 +60,12 @@ export const eapNodeRoutes: Routes = [
                 title: 'EAP Worker Nodes',
                 loadComponent: () => import('./node-list/eap-node-list.component').then(m => m.EapNodeListComponent),
             },
-            // By name, which is what `get-node`, `drain-node` and `delete-node` all take.
+            // By identity (`region/accountId/namespace/name`), which is what `get-node`,
+            // `drain-node` and `delete-node` take in place of a name. A bare name is still
+            // accepted here, because an older server sends no `id`, but euclid refuses it
+            // with 409 when two accounts or namespaces registered a worker under it.
             {
-                path: 'node/:name',
+                path: 'node/:node',
                 title: 'EAP Worker Node',
                 loadComponent: () => import('./node-details/eap-node-details.component').then(m => m.EapNodeDetailsComponent),
             },

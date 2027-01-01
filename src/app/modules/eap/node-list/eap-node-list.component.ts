@@ -5,7 +5,15 @@ import {dateConversion} from '../../../shared/date-utils.component';
 import {EuclidListComponent} from '../../../shared/list/euclid-list.component';
 import {EUCLID_LIST_IMPORTS} from '../../../shared/list/list-imports';
 import {ListFeature} from '../../../shared/list/list-feature';
-import {loadText, machineMemory, machineMemoryPercent, saturated, EapService} from '../service/eap.service';
+import {
+    loadText,
+    machineMemory,
+    machineMemoryPercent,
+    namespaceText,
+    nodeAddress,
+    saturated,
+    EapService,
+} from '../service/eap.service';
 import {eapNodeListFeature} from './state/eap-node-list.state';
 
 /**
@@ -36,9 +44,11 @@ import {eapNodeListFeature} from './state/eap-node-list.state';
 export class EapNodeListComponent extends EuclidListComponent<WorkerNode> {
 
     override readonly feature: ListFeature<WorkerNode> = eapNodeListFeature;
+    // The identity first, as euclid-rui's node page has it: a name is claimed within one region,
+    // account and namespace, so it is only with those three beside it that a row names a host.
     override readonly columns = [
-        'name', 'address', 'cpuCount', 'load', 'memory', 'labels', 'platform', 'version', 'state', 'lastSeen',
-        'actions',
+        'name', 'region', 'accountId', 'namespace', 'address', 'cpuCount', 'load', 'memory', 'labels',
+        'platform', 'version', 'state', 'lastSeen', 'actions',
     ];
 
     /** What a sortable column is called on the record, where the column shows more than one field. */
@@ -48,6 +58,19 @@ export class EapNodeListComponent extends EuclidListComponent<WorkerNode> {
     override readonly matchTypes = false;
 
     protected readonly dateConversion = dateConversion;
+
+    /** Which namespace a node serves: a name, `all`, or a dash from a server that does not say. */
+    protected readonly namespaceText = namespaceText;
+
+    /**
+     * What the row's link and its actions address this node by - its identity, not its name.
+     *
+     * A name is one node's only until a second namespace registers a worker under it, and then every
+     * action on it is refused with a 409 rather than resolved. The identity carries slashes, so the link
+     * passes it as a single segment of a `routerLink` array: the router encodes a segment with
+     * `encodeURIComponent`, and the details page reads it back decoded.
+     */
+    protected readonly nodeAddress = nodeAddress;
 
     constructor(private readonly eapService: EapService) {
         super();

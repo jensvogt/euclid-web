@@ -3,7 +3,7 @@
         <button (click)="back()" aria-label="Back" mat-icon-button>
             <mat-icon>arrow_back</mat-icon>
         </button>
-        <span class="fill-remaining-space">Node &mdash; {{ name }}</span>
+        <span class="fill-remaining-space">Node &mdash; {{ nodeName }}</span>
         <button [matTooltipShowDelay]="1000" [routerLink]="['/eap-node-list']" aria-label="Nodes" mat-icon-button
                 matTooltip="All worker nodes">
             <mat-icon>dns</mat-icon>
@@ -79,6 +79,27 @@
                             <span [matTooltipShowDelay]="1000" [matTooltip]="node.address"
                                   class="text">{{ node.address || '-' }}</span>
                         </span>
+
+                        <!--
+                          What finishes naming the host. The name above is claimed within one region,
+                          account and namespace, so workers of different namespaces may share one - and
+                          these three are what say which of them this page is about. A dash on a server
+                          that does not send them.
+                        -->
+                        <span class="property" matTooltip="The region this worker serves">Region</span>
+                        <span class="value"><span class="text">{{ node.region || '-' }}</span></span>
+
+                        <span class="property"
+                              matTooltip="The account this worker serves. Only that account's applications are placed here.">
+                            Account
+                        </span>
+                        <span class="value"><span class="text">{{ node.accountId || '-' }}</span></span>
+
+                        <span class="property"
+                              matTooltip="The namespace this worker serves, and only that namespace's applications are placed here. 'all' is a worker registered without one, which serves every namespace of its account.">
+                            Namespace
+                        </span>
+                        <span class="value"><span class="text">{{ namespaceText(node) }}</span></span>
 
                         <span class="property">State</span>
                         <span class="value">

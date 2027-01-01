@@ -10,7 +10,7 @@ import type {
     WorkerNodeDetails,
 } from 'euclid-ndk';
 
-import {EuclidHttpService, Page} from '../../../services/euclid-http.service';
+import {EuclidHttpService, namespaceOf, Page} from '../../../services/euclid-http.service';
 import {textFrom} from '../../../shared/text-utils';
 
 export const TARGET = 'eap';
@@ -180,6 +180,41 @@ export const MIN_MEMORY_LIMIT_MB = 64;
 export const MIN_CPU_LIMIT = 0.01;
 
 /** EAP - euclid's application platform: deployed applications and the instances answering for them. */
+/**
+ * What to address a node by: its whole identity, or its name from a server that has no identities.
+ *
+ * A *name* is claimed within one region, account and namespace, so it is one node's only until a second
+ * namespace registers a worker under it - and `get-node`, `drain-node` and `delete-node` refuse an
+ * ambiguous name with a 409 that lists the ids to choose from rather than picking one (`operatorNode` in
+ * EapServer.cpp). The id is what makes that refusal impossible, and every one of those actions takes
+ * either, so there is nothing to lose by always sending it.
+ *
+ * Empty `id` is a server from before nodes had one, where the name is all there is and is also all that
+ * server can be asked with.
+ */
+export function nodeAddress(node: WorkerNode): string {
+    return node.id || node.name;
+}
+
+/**
+ * Which namespace a node serves, as a row or a details page says it.
+ *
+ * Three answers rather than two. A name is the namespace it serves; empty is *every* namespace of its
+ * account, which is a node registered without one and is the usual case; and a node whose answer carries
+ * no region at all came from a server that does not send any of this, where "all" would be a claim
+ * rather than a fact. euclid-rui's node page reads it the same way, by the same test.
+ */
+export function namespaceText(node: WorkerNode): string {
+    // Not `node.namespace`, although euclid-ndk 0.30 declares it a plain string: that type describes what
+    // the SDK's parser produces, and this UI reads the server's answer as it arrives, so a server older
+    // than the field leaves undefined behind whatever the type says. An absent region is that server, and
+    // "all" would be a claim rather than a fact.
+    if (!node.region) {
+        return '-';
+    }
+    return namespaceOf(node) || 'all';
+}
+
 @Injectable({providedIn: 'root'})
 export class EapService {
 
@@ -234,8 +269,9 @@ export class EapService {
      * once, since an installation has tens of hosts rather than thousands. It takes no prefix either, so
      * the prefix box narrows by name on this side.
      *
-     * Not scoped by namespace, unlike an application listing: a host belongs to the account and runs
-     * whatever it is given.
+     * The listing is not narrowed by the session's namespace, unlike an application listing: a host
+     * belongs to the account, and a node may serve one namespace of it or all of them - which is what
+     * the row says rather than what this filters on.
      */
     listNodes(prefix = '', pageSize = 10, pageIndex = 0, sortColumn = 'name', sortDirection: 'asc' | 'desc' = 'asc'): Observable<Page<WorkerNode>> {
         return this.http.all<WorkerNode>(TARGET, 'list-nodes', 'nodes').pipe(
@@ -253,7 +289,12 @@ export class EapService {
         );
     }
 
-    /** One node, and what it is holding slots for. A listing leaves the applications off; this does not. */
+    /**
+     * One node, and what it is holding slots for. A listing leaves the applications off; this does not.
+     *
+     * `node` is a name or the whole identity - see {@link nodeAddress}, which is what the pages send. A
+     * name several nodes answer to is refused with a 409 rather than resolved to one of them.
+     */
     getNode(node: string): Observable<WorkerNodeDetails> {
         return this.http.call<WorkerNodeDetails>(TARGET, 'get-node', {node: node});
     }
@@ -263,6 +304,9 @@ export class EapService {
      *
      * Not a stop: the node keeps running what it has and keeps renewing its lease, so the pool drifts off
      * it rather than going down with it. `drained: false` puts it back into service.
+     *
+     * A name or an identity, as {@link getNode} takes - and draining the wrong host is what an ambiguous
+     * name would cost here, so the pages send {@link nodeAddress}.
      */
     drainNode(node: string, drained = true): Observable<unknown> {
         return this.http.call(TARGET, 'drain-node', {node: node, drained: drained});
@@ -273,6 +317,10 @@ export class EapService {
      *
      * Administrator only, and it stops nothing: a worker still running registers itself again on its next
      * renewal. Taking a host out of service is draining it, then stopping the worker, then this.
+     *
+     * A name or an identity, as {@link getNode} takes. Freeing a name that several nodes answer to is
+     * where naming the wrong one would cost most, which is why the server refuses the ambiguous name here
+     * too and why the pages send {@link nodeAddress}.
      */
     deleteNode(node: string): Observable<unknown> {
         return this.http.call(TARGET, 'delete-node', {node: node});

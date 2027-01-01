@@ -22,7 +22,7 @@ export interface EapNodeDetailsState {
 export const eapNodeDetailsFeatureKey = 'eap-node-details';
 
 export const eapNodeDetailsActions = {
-    load: createAction(`[${eapNodeDetailsFeatureKey}] Load`, props<{name: string}>()),
+    load: createAction(`[${eapNodeDetailsFeatureKey}] Load`, props<{node: string}>()),
     loadSuccess: createAction(`[${eapNodeDetailsFeatureKey}] Load success`, props<{node: WorkerNodeDetails}>()),
     loadFailure: createAction(`[${eapNodeDetailsFeatureKey}] Load failure`, props<{error: string}>()),
 };
@@ -38,8 +38,12 @@ export const eapNodeDetailsReducer = createReducer(
 
     // What is held is dropped when a different node is being asked for: the page would otherwise show the
     // host it was last about, or why that failed, under the new one's heading.
-    on(eapNodeDetailsActions.load, (state: EapNodeDetailsState, {name}): EapNodeDetailsState => {
-        const same = state.node?.name === name;
+    on(eapNodeDetailsActions.load, (state: EapNodeDetailsState, {node}): EapNodeDetailsState => {
+        // Either spelling counts as the same host. The page is reached by identity now, but a link made
+        // before the server sent one - a bookmark, or an older euclid - carries the bare name, and
+        // blanking the page on every auto-reload would be worse than holding a node for one beat.
+        const held = state.node;
+        const same = !!held && (node === held.id || node === held.name);
         return {
             node: same ? state.node : null,
             error: same ? state.error : null,
@@ -76,7 +80,7 @@ export const loadNode$ = createEffect(
         const service = inject(EapService);
         return actions$.pipe(
             ofType(eapNodeDetailsActions.load),
-            switchMap(({name}) => service.getNode(name).pipe(
+            switchMap(({node: address}) => service.getNode(address).pipe(
                 map((node: WorkerNodeDetails) => eapNodeDetailsActions.loadSuccess({node})),
                 catchError((error: Error) => of(eapNodeDetailsActions.loadFailure({error: error.message}))),
             )),
